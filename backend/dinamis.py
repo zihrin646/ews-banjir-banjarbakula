@@ -65,7 +65,10 @@ def bangun(ee, cfg, now_ms=None):
         return ee.ImageCollection(ee.List.sequence(1, Hj["api_hari"]).map(hari)).sum()
 
     def soil_image():
-        f = smap.filterDate(now.advance(-5, "day"), now).select("sm_surface")
+        # SMAP L4 di EE tertunda beberapa hari; jendela 5 hari bisa kosong.
+        # Cari dalam 14 hari, lalu pakai HARI TERAKHIR yang tersedia (8 citra 3-jam).
+        f = smap.filterDate(now.advance(-14, "day"), now).select("sm_surface") \
+            .sort("system:time_start", False).limit(8)
         return lengkapi(f, "sm_surface").mean()
 
     latest_run = gfs.filterDate(now.advance(-30, "hour"), now).aggregate_max("creation_time")

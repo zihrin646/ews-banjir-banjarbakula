@@ -79,7 +79,9 @@ def bangun(ee, cfg):
         .reduceResolution(reducer=ee.Reducer.mean(), maxPixels=1024).reproject(pop.projection())
     pop_img = frac.multiply(pop).rename(["pop_" + n for n in NAMA]).addBands(pop.rename("pop_ghsl"))
     pend = pop_img.reduceRegions(collection=desa, reducer=ee.Reducer.sum(),
-                                 crs=pop.projection().crs(), scale=100, tileScale=8)
+                                 # GHSL memakai Mollweide (ESRI:54009) yang didefinisikan lewat WKT:
+                                 # projection().crs() bernilai null -> pakai objek Projection-nya.
+                                 crs=pop.projection(), tileScale=8)
     return {"km2": km2, "pop": pend, "ambang": ambang, "status": status}
 
 
