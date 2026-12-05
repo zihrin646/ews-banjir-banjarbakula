@@ -1,0 +1,15 @@
+{
+  "_catatan": "Parameter EWS Banjir Banjarbakula. Ubah lewat web GitHub; push ke config/ memicu terbit ulang halaman. Zona & validasi baru dihitung ulang bila workflow dijalankan manual dengan mode zona/validasi.",
+  "sar": {"drop_db": 3, "abs_db": -18, "slope_max": 5, "hand_max": 15, "gsw_perm": 50, "conn_min": 8,
+          "era_mulai": "2025-04-01", "hari_setelah": 12, "baseline_hari": [90, 14]},
+  "hujan": {"api_decay": 0.88, "api_hari": 15, "gfs_jam": 72},
+  "zona": {"hand_kelas": [2, 5, 10], "lereng_maks": 5, "gsw_permanen": 50, "gsw_musiman_bulan": 1,
+           "gfi_a": 0.01, "gfi_n": 0.30, "gfi_h_lantai": 0.05, "radius_alur_m": 2000,
+           "gfi_ambang_manual": null, "skala_m": 90},
+  "validasi": {"event": ["2021-01-13", "2021-01-26"], "baseline": ["2020-07-01", "2020-10-01"],
+               "ambang_hand": [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15],
+               "ambang_gfi": [-9, -8, -7, -6, -5, -4.5, -4, -3.5, -3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 2],
+               "gab_hand": [1, 1.5, 2, 2.5, 3, 4], "gab_gfi": [-8, -7, -6, -5, -4, -3, -2],
+               "skala_m": 90, "tile_scale": 8,
+               "banjarbakula_gaul": ["Banjar", "Baritokuala", "Tanahlaut", "Kota Banjarmasin", "Kota Banjarbaru"]}
+}

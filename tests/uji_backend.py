@@ -1,0 +1,169 @@
+# -*- coding: utf-8 -*-
+"""Uji backend tanpa Earth Engine: python tests/uji_backend.py"""
+import csv
+import datetime as dt
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "backend"))
+import ee_umum, tma, dinamis, zona, validasi  # noqa: E402
+
+lulus = gagal = 0
+
+
+def cek(nama, nyata, harap):
+    global lulus, gagal
+    if nyata == harap:
+        lulus += 1
+    else:
+        gagal += 1
+        print("GAGAL:", nama, "\n  nyata:", nyata, "\n  harap:", harap)
+
+
+cfg = ee_umum.muat_konfig()
+WITA = tma.WITA
+
+# ---------------- A. TMA
+cek("A1 angka koma", tma.angka("3,20"), 3.2)
+cek("A2 cm", tma.angka("35 cm"), 0.35)
+cek("A3 kosong None", tma.angka(""), None)
+cek("A4 nol sah", tma.angka("0"), 0.0)
+cek("A5 jam saja", tma.waktu_baca("07:30", dt.date(2026, 12, 5))[0].isoformat(), "2026-12-05T07:30:00+08:00")
+cek("A6 hari dulu", tma.waktu_baca("05/12/2026 06.00", None)[0].isoformat(), "2026-12-05T06:00:00+08:00")
+cek("A7 tanpa jam", tma.waktu_baca("", dt.date(2026, 12, 5))[1], False)
+titik = json.load(open(os.path.join(ROOT, "backend", "data", "awlr_titik.json"), encoding="utf-8"))
+nyata = tma.rakit(os.path.join(ROOT, "data", "tma"), titik, sekarang=dt.datetime(2026, 12, 5, tzinfo=WITA))
+cek("A8 berkas asli: semua pos bernilai terbaca", (len(nyata["pos"]), nyata["peringatan"]), (41, []))
+cek("A9 Bendungan Tapin elevasi apa adanya", [p["tma"] for p in nyata["pos"] if p["uid"] == 10], [132.4])
+with tempfile.TemporaryDirectory() as d:
+    open(os.path.join(d, "input_TMA_2026-12-04.csv"), "w").write(
+        "# Tanggal: 2026-12-04\nID,Nama Pos,TMA,Waktu\n28,S. Martapura,\"2,10\",07:00\n,S. Riam Kanan,150 cm,\n99,Pos Hantu,1,\n")
+    open(os.path.join(d, "input_TMA_2026-12-05.csv"), "w").write(
+        "ID;Nama Pos;TMA;Waktu\n28;S. Martapura;2,45;2026-12-05 06:00\n")
+    open(os.path.join(d, "input_TMA_2026-08-01.csv"), "w").write("ID,Nama Pos,TMA,Waktu\n28,S. Martapura,9,\n")
+    r = tma.rakit(d, titik, sekarang=dt.datetime(2026, 12, 5, 12, tzinfo=WITA))
+    pm = {p["uid"]: p for p in r["pos"]}
+    cek("A10 yang terbaru menang", (pm[28]["tma"], pm[28]["waktu"]), (2.45, "2026-12-05T06:00:00+08:00"))
+    cek("A11 cocok lewat nama + cm", pm[37]["tma"], 1.5)
+    cek("A12 jam tidak diketahui ditandai", pm[37]["jam_diketahui"], False)
+    cek("A13 pos tak dikenal diperingatkan", len([p for p in r["peringatan"] if "Pos Hantu" in p]), 1)
+    cek("A14 riwayat > 90 hari dibuang", len(r["riwayat"]["28"]), 2)
+
+# ---------------- B. dinamis.rakit
+kec = {"features": [
+    {"properties": {"kab": "BANJAR", "kec": "MARTAPURA", "rain24_mm": 12.34, "rain72_mm": 80.0,
+                    "rain_fcst72_mm": 150.0, "api_index": 40.0, "soil_moisture": 0.3456}},
+    {"properties": {"kab": "BANJAR", "kec": "GAMBUT", "rain24_mm": None, "rain72_mm": 0.0}}]}
+desa = {"features": [
+    {"properties": {"kode": 6303011001, "s1_km2": 0.5, "s1_teramati_km2": 4.0, "luas_km2": 5.0}},
+    {"properties": {"kode": "6303011002", "s1_km2": 0.0, "s1_teramati_km2": 1.0, "luas_km2": 5.0}},
+    {"properties": {"kode": "6303011003", "s1_km2": 0.0, "s1_teramati_km2": 4.0, "luas_km2": 5.0}}]}
+meta = {"imerg_last": "2026-12-05 03:30", "s1_scenes": 3, "s1_orbit_berpasangan": 2, "s1_last": "2026-12-03"}
+b = dinamis.rakit(kec, desa, meta)
+cek("B1 nilai & pembulatan", (b["kecamatan"][0]["rain24_mm"], b["kecamatan"][0]["soil_moisture"]), (12.3, 0.346))
+cek("B2 null tetap null, 0 tetap 0", (b["kecamatan"][1]["rain24_mm"], b["kecamatan"][1]["rain72_mm"]), (None, 0.0))
+cek("B3 komponen_hilang", b["kecamatan"][1]["komponen_hilang"], ["rain24_mm", "rain_fcst72_mm", "api_index", "soil_moisture"])
+cek("B4 desa tercakup", b["desa"]["6303011001"], {"s1_km2": 0.5, "s1_cakupan": 0.8})
+cek("B5 cakupan < 50% -> tidak diketahui", b["desa"]["6303011002"]["s1_km2"], None)
+cek("B6 nol teramati = 0 sah", b["desa"]["6303011003"]["s1_km2"], 0.0)
+b0 = dinamis.rakit(kec, desa, {**meta, "s1_orbit_berpasangan": 0})
+cek("B7 tanpa orbit berpasangan -> semua None", {v["s1_km2"] for v in b0["desa"].values()}, {None})
+
+# ---------------- C. zona.rakit_csv
+km2 = {"features": [{"properties": {"kode": 6303011001, "desa": "A", "kec": "K", "kab": "B", "dom": 4.0,
+                                    "h1": 1.0, "h2": 2.0, "h3": 3.0, "g1": 0.5, "g2": 1.0, "g3": 2.0,
+                                    "s1": 0.4, "s2": 0.9, "s3": 1.8}}]}
+pop = {"features": [{"properties": {"kode": "6303011001", "pop_ghsl": 1000.0, "pop_h1": 300.0,
+                                    "pop_h2": None}}]}
+teks = zona.rakit_csv(km2, pop, [-1.2, -2.0, -3.1], "padanan_luas_HAND")
+r = list(csv.DictReader(io.StringIO(teks)))[0]
+cek("C1 kolom lengkap urut", list(r.keys()), zona.KOLOM)
+cek("C2 kode string", r["kode"], "6303011001")
+cek("C3 None -> sel kosong", (r["pop_h1"], r["pop_h2"]), ("300.0", ""))
+cek("C4 ambang", (r["gfi_ambang"], r["gfi_status"]), ("-1.200;-2.000;-3.100", "padanan_luas_HAND"))
+
+# ---------------- D. validasi.rakit + baca_validasi
+V = cfg["validasi"]
+kabs = ["Banjar", "Baritokuala", "Tanahlaut", "Kota Banjarmasin", "Kota Banjarbaru", "Tapin",
+        "Hulusungai Selatan", "Hulusungai Tengah", "Hulusungai Utara", "Balangan", "Tabalong",
+        "Tanahbumbu", "Kota Baru"]
+
+
+def pita_tunggal(k):
+    p = {"ADM2_NAME": k, "acuan_km2": 5.0 if k in ("Tanahbumbu", "Kota Baru") else 40.0}
+    for t in V["ambang_hand"]:
+        h = 30.0 * min(t, 2) / 2 if k != "Tanahbumbu" else 0.0
+        p.update({validasi.tag("hand", t) + "_hit": h, validasi.tag("hand", t) + "_miss": 40.0 - h,
+                  validasi.tag("hand", t) + "_fa": 10.0 * t})
+    for t in V["ambang_gfi"]:
+        p.update({validasi.tag("gfi", t) + "_hit": 20.0, validasi.tag("gfi", t) + "_miss": 20.0,
+                  validasi.tag("gfi", t) + "_fa": 30.0 - 2 * t})
+    p[validasi.tag("gfi", 0) + "_miss"] = None          # pita seluruhnya termasker
+    return p
+
+
+def pita_gab(k):
+    p = {"ADM2_NAME": k}
+    for op in ("irisan", "gabungan"):
+        for h in V["gab_hand"]:
+            for g in V["gab_gfi"]:
+                t = validasi.tag_gab(op, h, g)
+                p.update({t + "_hit": 25.0, t + "_miss": 15.0, t + "_fa": 20.0 + abs(h - 2) * 5 + abs(g + 5) * 3})
+    return p
+
+
+ti = {"features": [{"properties": pita_tunggal(k)} for k in kabs]}
+gi = {"features": [{"properties": pita_gab(k)} for k in kabs]}
+berkas, wil = validasi.rakit(ti, gi, cfg)
+cek("D1 enam berkas + per kab", sorted(berkas), sorted([
+    "validasi2021_genangan_per_kabupaten.csv", "validasi2021_sapuan_ambang.csv", "validasi2021_sapuan_gabungan.csv",
+    "validasi2021_sapuan_ambang_banjarbakula.csv", "validasi2021_sapuan_gabungan_banjarbakula.csv"]))
+cek("D2 wilayah banjarbakula = 5 kab GAUL", len(wil["banjarbakula"]), 5)
+s = {(r["indeks"], float(r["ambang"])): r for r in csv.DictReader(io.StringIO(berkas["validasi2021_sapuan_ambang.csv"]))}
+r2 = s[("hand", 2.0)]
+cek("D3 jumlah 13 kab (hit HAND 2 m: 12 kab x 30)", float(r2["hit_km2"]), 360.0)
+cek("D4 CSI = hit/(hit+miss+fa)", round(float(r2["CSI"]), 6),
+    round(360.0 / (360.0 + 13 * 40 - 360 + 13 * 20.0), 6))
+cek("D5 pita termasker = 0", float(s[("gfi", 0.0)]["miss_km2"]), 0.0)
+sb = {(r["indeks"], float(r["ambang"])): r for r in csv.DictReader(io.StringIO(berkas["validasi2021_sapuan_ambang_banjarbakula.csv"]))}
+cek("D6 banjarbakula hanya 5 kab", float(sb[("hand", 2.0)]["hit_km2"]), 150.0)
+with tempfile.TemporaryDirectory() as d:
+    for n, isi in berkas.items():
+        open(os.path.join(d, n), "w").write(isi)
+    kode, teks = validasi.putusan(d, "")
+    cek("D7 baca_validasi menerima CSV (uji-silang lulus)", (kode, "LULUS" in teks), (0, True))
+    cek("D8 putusan gabungan muncul", "SAPUAN GABUNGAN HAND + GFI" in teks and "Kombinasi terbaik" in teks, True)
+    kode_b, teks_b = validasi.putusan(d, "_banjarbakula")
+    cek("D9 putusan banjarbakula", kode_b, 0)
+    pk = list(csv.DictReader(io.StringIO(berkas["validasi2021_genangan_per_kabupaten.csv"])))
+    cek("D10 kontrol negatif berlabel 'tidak'", sorted(r["kab"] for r in pk if r["dilaporkan"] == "tidak"),
+        ["Kota Baru", "Tanahbumbu"])
+
+# ---------------- E. graf EE dibangun tanpa galat nama (ee palsu)
+for nama, fn in (("dinamis", lambda e: dinamis.bangun(e, cfg, now_ms=0)), ("zona", lambda e: zona.bangun(e, cfg)),
+                 ("validasi", lambda e: validasi.bangun(e, cfg))):
+    try:
+        fn(mock.MagicMock())
+        cek("E " + nama + " graf tersusun", True, True)
+    except Exception as e:  # noqa: BLE001
+        cek("E " + nama + " graf tersusun", repr(e), True)
+
+# ---------------- F. build_static mode tma (tanpa EE)
+with tempfile.TemporaryDirectory() as d:
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "backend", "build_static.py"), "tma"],
+                       env={**os.environ, "OUT_DIR": d}, capture_output=True, text=True)
+    cek("F1 keluar 0", p.returncode, 0)
+    cek("F2 berkas", sorted(os.listdir(d)), ["api", "health", "status.json"])
+    t = json.load(open(os.path.join(d, "api", "tma.json")))
+    cek("F3 tma.json berisi 41 pos", len(t["pos"]), 41)
+    st = json.load(open(os.path.join(d, "status.json")))
+    cek("F4 status tanpa gagal", st["gagal"], 0)
+
+print("\n%d lulus, %d gagal" % (lulus, gagal))
+sys.exit(1 if gagal else 0)

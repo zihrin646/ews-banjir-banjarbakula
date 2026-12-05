@@ -1,0 +1,66 @@
+<!-- === BB-PANEL:BEGIN === -->
+<div class="bb" id="bbRoot">
+<header>
+  <div><h1>EWS Banjir — Uji Kawasan Banjarbakula</h1>
+    <div class="sub">592 desa/kelurahan · 47 kecamatan · zona HAND/GFI × pemicu TMA AWLR & hujan 72 jam</div></div>
+  <div class="ctl">Metode zona
+    <span class="seg" id="bbMetode"><button data-m="h" class="on">HAND</button><button data-m="g">GFI</button><button data-m="s">HAND ∩ GFI</button></span></div>
+  <div class="ctl">Hujan 72 j
+    <span class="seg" id="bbModeHujan"><button data-h="prakiraan" class="on" title="Prediksi: prakiraan Open-Meteo 72 jam ke depan">Prediksi</button><button data-h="teramati" title="Kondisi teramati: hujan IMERG 72 jam terakhir (server)">Teramati</button><button data-h="naik" title="Simulasi: prakiraan dikalikan faktor + tambahan">Hujan naik</button><button data-h="seragam" title="Simulasi: hujan sama di semua kecamatan">Seragam</button></span>
+    <span id="bbKendaliNaik" style="display:none">× <select id="bbFaktor"><option>1</option><option>1.25</option><option selected>1.5</option><option>2</option><option>3</option></select>
+      + <input type="number" id="bbTambahMm" value="0" min="0" step="10" style="width:60px"> mm</span>
+    <span id="bbKendaliSeragam" style="display:none"><input type="number" id="bbSkenarioMm" value="150" min="0" step="10" style="width:70px"> mm</span></div>
+  <div class="ctl" id="bbBadges"></div>
+  <button class="btn wa" id="bbWaKawasan" title="Ringkasan seluruh kawasan">Bagikan ringkasan via WA</button>
+</header>
+<main>
+  <div id="bbMap"></div>
+  <aside>
+    <div class="tabs"><button data-t="kec" class="on">Kecamatan</button><button data-t="desa">Detail Desa</button><button data-t="awlr">Pos AWLR</button><button data-t="data">Data & Kontak</button><button data-t="riw">Riwayat WA</button></div>
+    <div class="pane on" id="bbPaneKec">
+      <div id="bbPeringatan"></div>
+      <table><thead><tr><th data-s="kec">Kecamatan</th><th data-s="lv">Level</th><th data-s="tma">TMA</th><th data-s="hujan" class="n">Hujan<br>72 j</th><th data-s="desa" class="n">Desa<br>terpicu</th><th data-s="jiwa" class="n">± Jiwa</th><th>WA</th></tr></thead><tbody id="bbTbKec"></tbody></table>
+      <p class="note" id="bbCatatanKec"></p>
+    </div>
+    <div class="pane" id="bbPaneDesa"><p class="note">Klik poligon desa/kelurahan di peta untuk melihat status peringatan (HAND, GFI, irisan), zona genangan, dan profil masyarakatnya.</p></div>
+    <div class="pane" id="bbPaneAwlr">
+      <p class="note">TMA diisi manual atau dari berkas. Bacaan tersimpan di peramban ini. Pos tanpa ambang lengkap/monotonik ditandai ⚑ dan tidak dipakai sebagai pemicu.</p>
+      <div class="row"><button class="btn pri" id="bbSimpanTma">Simpan TMA</button><span class="note" id="bbAwlrInfo"></span></div>
+      <table><thead><tr><th>Pos</th><th class="n">Waspada</th><th class="n">Siaga</th><th class="n">Awas</th><th class="n">TMA (m)</th><th>Waktu baca</th><th>Level</th></tr></thead><tbody id="bbTbAwlr"></tbody></table>
+    </div>
+    <div class="pane" id="bbPaneData">
+      <p class="note"><b>Data sudah tertanam di halaman ini</b> (zona HAND, 41 pos AWLR). Bagian di bawah hanya untuk MENGGANTI data, tidak wajib diisi. TMA resmi diunggah operator ke folder <code>data/tma/</code> di repo GitHub dan terbit otomatis dalam beberapa menit; di peramban operator, TMA dari dashboard EWS utama juga terbaca.</p>
+      <h3>1. Zona HAND/GFI per desa (CSV dari GEE)</h3>
+      <div class="row"><input type="file" id="bbFileZona" accept=".csv"><span class="note" id="bbZonaInfo"></span></div>
+      <p class="note">Keluaran <code>gee_zona_hand_gfi_desa_banjarbakula.js</code>. Dimuat otomatis dari <code>data/zona_desa_banjarbakula.csv</code> bila dibuka lewat server.</p>
+      <h3>2. Pos AWLR (CSV/JSON)</h3>
+      <div class="row"><input type="file" id="bbFileAwlr" accept=".csv,.json"></div>
+      <textarea id="bbPasteAwlr" rows="5" placeholder="atau tempel CSV: nama,lat,lon,waspada,siaga,awas,tma,waktu"></textarea>
+      <div class="row"><button class="btn" id="bbTempelAwlr">Pakai teks tempelan</button></div>
+      <p class="note">Otomatis dicoba: <code>data/awlr_titik.json</code> (modul AWLR dashboard) lalu <code>data/awlr_banjarbakula.csv</code>. Pos dipilih bila ≤ <span id="bbRadius"></span> km dari pusat kecamatan, atau lewat pemetaan hidrologis manual (<code>BB_CONFIG.posKecamatan</code>).</p>
+      <h3>3. Kontak WhatsApp per kecamatan</h3>
+      <p class="note">Nomor dipisah koma (08… atau 62…). Tanpa nomor, WhatsApp membuka daftar kontak untuk dipilih.</p>
+      <div id="bbKontak"></div>
+      <div class="row"><button class="btn pri" id="bbSimpanKontak">Simpan kontak</button></div>
+      <h3>4. Indeks risiko proksi (opsional)</h3>
+      <div class="row"><input type="file" id="bbFileRisiko" accept=".csv"><span class="note" id="bbRisikoInfo"></span></div>
+      <p class="note">Keluaran <code>peta_risiko_banjir_banjarbakula.py</code> (<code>risiko_banjir_banjarbakula.csv</code>): indeks R, H, E, V per desa ditampilkan di Detail Desa. Dimuat otomatis dari <code>data/</code> bila ada.</p>
+      <h3>5. WA Business API</h3>
+      <p class="note" id="bbApiInfo"></p>
+    </div>
+    <div class="pane" id="bbPaneRiw">
+      <p class="note">Catatan pesan yang dibuka/dikirim dari halaman ini (peramban ini saja). Level yang sama tidak disarankan dikirim ulang sebelum <span id="bbCooldown"></span> jam.</p>
+      <table><thead><tr><th>Waktu</th><th>Kecamatan</th><th>Level</th><th>Jalur</th></tr></thead><tbody id="bbTbRiw"></tbody></table>
+      <div class="row"><button class="btn" id="bbHapusRiw">Kosongkan riwayat</button></div>
+    </div>
+  </aside>
+</main>
+<div class="modal" id="bbModal"><div class="box">
+  <h3 id="bbModalJudul" style="margin-top:0"></h3>
+  <pre id="bbModalPesan"></pre>
+  <div class="note" id="bbModalAlasan"></div>
+  <div class="row" id="bbModalTombol"></div>
+  <div class="row"><button class="btn" id="bbSalin">Salin teks</button><button class="btn" id="bbTutup">Tutup</button></div>
+</div></div>
+</div>
+<!-- === BB-PANEL:END === -->

@@ -1,0 +1,341 @@
+/* === BB-CORE:BEGIN === Modul uji EWS Banjarbakula — logika murni (tanpa DOM)
+ * Diuji oleh tests/uji_bb.js. Prinsip proyek yang ditanam:
+ *  - nol bukan netral: data hilang = null = "tidak diketahui", BUKAN aman;
+ *  - TMA basi TIDAK digugurkan (menggugurkannya menurunkan level saat air tinggi),
+ *    hanya ditandai;
+ *  - kelas terpicu yang zonanya 0 km² ditandai ⚑, bukan diam-diam dianggap aman.
+ */
+const BB_CONFIG = {
+  hujanKelas: [100, 200, 300],        // mm/72 jam -> pemicu Z1, Z2, Z3 (modul Prediksi)
+  radiusPosKm: 12,                    // cadangan bila posKecamatan kosong — isi pemetaan hidrologis!
+  awlrSegarJam: 12, awlrBasiJam: 48,  // irama AWLR (modul Kesegaran)
+  waCooldownJam: 6,                   // pesan ulang level sama ditahan selama ini
+  posKecamatan: {},                   // pemetaan hidrologis manual {KEC: ['nama pos', ...]}
+  waApi: { aktif: false, endpoint: 'wa_kirim.php' }
+};
+const BB_LEVEL = ['Normal', 'Waspada', 'Siaga', 'Awas'];
+const BB_METODE = { h: 'HAND', g: 'GFI', s: 'HAND ∩ GFI' };
+
+function bbNorm(s) { return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function bbNum(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const t = String(v).trim();
+  if (t === '' || /^(na|nan|null|-|—)$/i.test(t)) return null;
+  const cm = /cm\s*$/i.test(t);
+  const n = Number(t.replace(/\s*(cm|m)\s*$/i, '').replace(',', '.'));
+  return Number.isFinite(n) ? (cm ? n / 100 : n) : null;
+}
+
+/* ---------- CSV (menghormati tanda kutip; deteksi koma desimal yang memecah kolom) */
+function bbCsvParse(teks) {
+  teks = String(teks).replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => !/^\s*"?#/.test(l)).join('\n');
+  const baris = [], peringatan = [];
+  let sep = ',';
+  const kepala = teks.split(/\r?\n/)[0] || '';
+  if ((kepala.match(/;/g) || []).length > (kepala.match(/,/g) || []).length) sep = ';';
+  let cur = [], fld = '', q = false;
+  for (let i = 0; i < teks.length; i++) {
+    const c = teks[i];
+    if (q) {
+      if (c === '"') { if (teks[i + 1] === '"') { fld += '"'; i++; } else q = false; }
+      else fld += c;
+    } else if (c === '"') q = true;
+    else if (c === sep) { cur.push(fld); fld = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && teks[i + 1] === '\n') i++;
+      cur.push(fld); fld = '';
+      if (cur.some(x => x.trim() !== '')) baris.push(cur);
+      cur = [];
+    } else fld += c;
+  }
+  if (fld !== '' || cur.length) { cur.push(fld); if (cur.some(x => x.trim() !== '')) baris.push(cur); }
+  if (!baris.length) return { kolom: [], data: [], peringatan };
+  const kolom = baris[0].map(s => s.trim());
+  const data = [];
+  baris.slice(1).forEach((r, i) => {
+    if (r.length !== kolom.length)
+      peringatan.push(`Baris ${i + 2}: ${r.length} kolom, diharapkan ${kolom.length}` +
+        (sep === ',' && r.length > kolom.length ? ' — kemungkinan koma desimal (3,20) memecah kolom; pakai titik atau pemisah ;' : ''));
+    const o = {}; kolom.forEach((k, j) => o[k] = r[j] !== undefined ? r[j].trim() : '');
+    data.push(o);
+  });
+  return { kolom, data, peringatan };
+}
+
+/* ---------- Pos AWLR: baca format bebas (CSV/JSON dashboard), cocokkan alias kolom */
+const BB_ALIAS = {
+  nama: ['nama', 'nama_pos', 'pos', 'name', 'stasiun', 'lokasi'],
+  lat: ['lat', 'lintang', 'latitude', 'y'],
+  lon: ['lon', 'lng', 'bujur', 'longitude', 'x'],
+  waspada: ['waspada', 'tmaw', 'siaga3', 'ambang_waspada', 'tma_waspada'],
+  siaga: ['siaga', 'tmas', 'siaga2', 'ambang_siaga', 'tma_siaga'],
+  awas: ['awas', 'tmaa', 'bahaya', 'siaga1', 'ambang_awas', 'tma_awas', 'tma_bahaya'],
+  uid: ['uid', 'id'],
+  tma: ['tma', 'tma_m', 'muka_air', 'water_level', 'tinggi_muka_air'],
+  waktu: ['waktu', 'waktu_bacaan', 'tanggal', 'timestamp', 'time', 'waktu_utc']
+};
+function bbAmbil(o, kunci) {
+  const peta = {}; Object.keys(o).forEach(k => peta[k.toLowerCase().trim()] = o[k]);
+  for (const a of BB_ALIAS[kunci]) if (peta[a] !== undefined && peta[a] !== '') return peta[a];
+  return undefined;
+}
+function bbBacaPos(rekaman) {
+  const pos = [], catatan = [];
+  rekaman.forEach((o, i) => {
+    const nama = bbAmbil(o, 'nama');
+    let lat = bbNum(bbAmbil(o, 'lat')), lon = bbNum(bbAmbil(o, 'lon'));
+    const p = { id: i, uid: bbAmbil(o, 'uid') !== undefined ? String(bbAmbil(o, 'uid')) : null, nama: nama ? String(nama).trim() : `Pos ${i + 1}`, lat, lon,
+      waspada: bbNum(bbAmbil(o, 'waspada')), siaga: bbNum(bbAmbil(o, 'siaga')), awas: bbNum(bbAmbil(o, 'awas')),
+      tma: bbNum(bbAmbil(o, 'tma')), waktu: bbAmbil(o, 'waktu') || null, bendera: [], info: [] };
+    // Header X/Y tertukar di CSV sumber (X = lintang): tukar bila jelas terbalik untuk Kalsel.
+    if (lat !== null && lon !== null && Math.abs(lat) > 90 && Math.abs(lon) <= 10) {
+      p.lat = lon; p.lon = lat; p.info.push('koordinat X/Y tertukar, dikoreksi');
+    }
+    if (p.lat === null || p.lon === null) p.bendera.push('tanpa koordinat');
+    const a = [p.waspada, p.siaga, p.awas];
+    if (a.some(x => x === null)) p.bendera.push('ambang tidak lengkap');
+    else if (!(p.waspada < p.siaga && p.siaga < p.awas)) p.bendera.push('ambang tidak monotonik');
+    p.layak = !p.bendera.some(b => b === 'tanpa koordinat' || b.startsWith('ambang'));
+    pos.push(p);
+    if (p.bendera.length) catatan.push(`⚑ ${p.nama}: ${p.bendera.join(', ')}`);
+  });
+  const nTukar = pos.filter(p => p.info.length).length;
+  return { pos, catatan, info: nTukar ? `${nTukar} pos: koordinat X/Y tertukar, dikoreksi otomatis` : '' };
+}
+
+function bbJarakKm(a, b, c, d) {
+  const R = 6371, r = Math.PI / 180;
+  const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+/* Level TMA satu pos: null bila tak ada bacaan atau ambang tak layak. */
+function bbLevelPos(p) {
+  if (!p || !p.layak || p.tma === null || p.tma === undefined) return null;
+  if (p.tma >= p.awas) return 3;
+  if (p.tma >= p.siaga) return 2;
+  if (p.tma >= p.waspada) return 1;
+  return 0;
+}
+/* Rasio keparahan (sama dengan dashboard: pos terparah). */
+function bbRasio(p) {
+  if (bbLevelPos(p) === null) return null;
+  return (p.tma - p.waspada) / (p.awas - p.waspada);
+}
+function bbUmurJam(waktu, sekarang) {
+  if (!waktu) return null;
+  const t = Date.parse(String(waktu).replace(' ', 'T'));
+  return Number.isFinite(t) ? (sekarang - t) / 3.6e6 : null;
+}
+function bbKesegaran(umurJam) {
+  if (umurJam === null) return 'tak diketahui';
+  if (umurJam <= BB_CONFIG.awlrSegarJam) return 'segar';
+  if (umurJam <= BB_CONFIG.awlrBasiJam) return 'lama';
+  return 'basi';
+}
+
+/* Pos yang mewakili kecamatan: pemetaan manual bila ada, kalau tidak radius terdekat. */
+function bbPosKecamatan(kec, pos) {
+  const manual = BB_CONFIG.posKecamatan[kec.kec];
+  if (manual && manual.length) {
+    const n = manual.map(bbNorm);
+    return pos.filter(p => n.includes(bbNorm(p.nama)));
+  }
+  return pos.filter(p => p.lat !== null && p.lon !== null &&
+    bbJarakKm(kec.lat, kec.lon, p.lat, p.lon) <= BB_CONFIG.radiusPosKm);
+}
+/* TMA kecamatan = pos terparah (rasio tertinggi). */
+function bbTmaKecamatan(kec, pos, sekarang) {
+  const kandidat = bbPosKecamatan(kec, pos);
+  const terbaca = kandidat.filter(p => bbLevelPos(p) !== null);
+  if (!terbaca.length) return { level: null, pos: null, kandidat: kandidat.length };
+  terbaca.sort((a, b) => bbRasio(b) - bbRasio(a));
+  const p = terbaca[0];
+  return { level: bbLevelPos(p), pos: p, kandidat: kandidat.length,
+    kesegaran: bbKesegaran(bbUmurJam(p.waktu, sekarang)) };
+}
+
+function bbKelasHujan(mm) {
+  if (mm === null || mm === undefined) return null;
+  const k = BB_CONFIG.hujanKelas;
+  return mm >= k[2] ? 3 : mm >= k[1] ? 2 : mm >= k[0] ? 1 : 0;
+}
+
+/* Jenjang zona terpicu untuk satu kecamatan. */
+function bbPemicu(levelTma, hujan72) {
+  const kh = bbKelasHujan(hujan72);
+  if (levelTma === null && kh === null)
+    return { kelas: null, status: 'tidak diketahui', sebab: [], lengkap: false };
+  const kelas = Math.max(levelTma === null ? 0 : levelTma, kh === null ? 0 : kh);
+  const sebab = [];
+  if (levelTma) sebab.push('tma');
+  if (kh) sebab.push('hujan');
+  return { kelas, status: BB_LEVEL[kelas], sebab, lengkap: levelTma !== null && kh !== null };
+}
+
+/* Dampak satu desa pada metode m ('h','g','s'). zona = baris CSV GEE atau undefined. */
+function bbDampakDesa(desa, zona, pemicu, m) {
+  const out = { level: pemicu.kelas, km2: null, jiwa: null, bendera: [] };
+  if (pemicu.kelas === null) { out.status = 'tidak diketahui'; return out; }
+  if (!zona) { out.status = pemicu.kelas ? 'terpicu, zona belum dimuat' : 'normal';
+    if (pemicu.kelas) out.bendera.push('zona belum dimuat'); return out; }
+  if (pemicu.kelas === 0) {
+    out.status = pemicu.lengkap ? 'normal' : 'normal (data sebagian)';
+    if (!pemicu.lengkap) out.bendera.push('pemicu tidak lengkap');
+    out.km2 = 0; out.jiwa = 0; return out;
+  }
+  if (m !== 'h' && zona.gfi_status === 'belum_dihitung') {
+    out.status = 'terpicu, GFI belum dihitung'; out.bendera.push('GFI belum dihitung'); return out;
+  }
+  const km2 = bbNum(zona['km2_' + m + pemicu.kelas]);
+  const popZ = bbNum(zona['pop_' + m + pemicu.kelas]);
+  const popT = bbNum(zona.pop_ghsl);
+  out.km2 = km2;
+  out.jiwa = (popZ !== null && popT && desa.pend) ? Math.round(desa.pend * popZ / popT) : null;
+  if (km2 === null) { out.status = 'terpicu, zona tak terbaca'; out.bendera.push('kolom zona kosong'); }
+  else if (km2 <= 0) { out.status = 'terpicu, zona tak terpetakan'; out.bendera.push('⚑ zona 0 km²'); out.level = 0; }
+  else out.status = BB_LEVEL[pemicu.kelas];
+  return out;
+}
+
+/* Hujan 72 jam per lokasi dari respons Open-Meteo (objek tunggal atau larik). */
+function bbHujan72(respon, jam) {
+  const arr = Array.isArray(respon) ? respon : [respon];
+  return arr.map(r => {
+    const v = r && r.hourly && r.hourly.precipitation;
+    if (!v || !v.length) return null;
+    const ambil = v.slice(0, jam || 72);
+    if (ambil.some(x => x === null)) return null;      // jam tanpa data -> tidak diketahui, bukan 0
+    return Math.round(ambil.reduce((a, b) => a + b, 0) * 10) / 10;
+  });
+}
+
+/* ---------- Simulasi hujan naik */
+/* Hujan skenario: prakiraan x faktor + tambahan. Prakiraan null tetap null (tidak dikarang). */
+function bbHujanSkenario(prak, faktor, tambah) {
+  if (prak === null || prak === undefined) return null;
+  return Math.round((prak * (faktor || 1) + (tambah || 0)) * 10) / 10;
+}
+/* Berapa mm hujan 72 jam lagi sampai kecamatan naik ke level berikutnya. */
+function bbMarginHujan(pemicu, hujan) {
+  if (hujan === null || hujan === undefined || pemicu.kelas === null) return null;
+  if (pemicu.kelas >= 3) return { ke: null, mm: 0 };
+  const ke = pemicu.kelas + 1;
+  return { ke, mm: Math.max(0, Math.round((BB_CONFIG.hujanKelas[ke - 1] - hujan) * 10) / 10) };
+}
+
+/* ---------- Pesan WhatsApp */
+function bbFmt(x, d) {
+  if (x === null || x === undefined || !Number.isFinite(x)) return '–';
+  return x.toLocaleString('id-ID', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
+}
+function bbEmoji(level) { return ['🟢', '🟡', '🟠', '🔴'][level] || '⚪'; }
+function bbPesanKecamatan(kec, hasil, ctx) {
+  const terpicu = hasil.filter(h => h.dampak.level > 0).sort((a, b) =>
+    b.dampak.level - a.dampak.level || (b.dampak.jiwa || 0) - (a.dampak.jiwa || 0));
+  const lv = terpicu.length ? terpicu[0].dampak.level : (ctx.pemicu.kelas === null ? null : 0);
+  const L = [];
+  L.push(`${bbEmoji(lv)} *PERINGATAN DINI BANJIR — ${lv === null ? 'DATA TIDAK LENGKAP' : BB_LEVEL[lv].toUpperCase()}*`);
+  L.push(`Kec. ${titleCase(kec.kec)}, ${titleCase(kec.kab)}`);
+  L.push(`Waktu: ${ctx.waktu} WITA`);
+  const s = [];
+  if (ctx.tma.pos) s.push(`TMA ${ctx.tma.pos.nama} ${bbFmt(ctx.tma.pos.tma, 2)} m (Waspada ${bbFmt(ctx.tma.pos.waspada, 2)} · Siaga ${bbFmt(ctx.tma.pos.siaga, 2)} · Awas ${bbFmt(ctx.tma.pos.awas, 2)} m)` +
+    (ctx.tma.kesegaran && ctx.tma.kesegaran !== 'segar' ? ` ⚠ bacaan ${ctx.tma.kesegaran}` : ''));
+  else s.push('TMA: tidak ada pos AWLR terbaca');
+  s.push(ctx.hujan72 === null ? 'Hujan 72 jam: tidak tersedia' : `Hujan ${ctx.modeHujan} 72 jam: ${bbFmt(ctx.hujan72, 0)} mm`);
+  L.push('Pemicu: ' + s.join(' | '));
+  if (terpicu.length) {
+    const tot = terpicu.reduce((a, h) => a + (h.dampak.jiwa || 0), 0);
+    const km = terpicu.reduce((a, h) => a + (h.dampak.km2 || 0), 0);
+    L.push(`Zona genangan aktif (${BB_METODE[ctx.metode]}): ${terpicu.length} desa/kel, ±${bbFmt(km, 1)} km², ±${bbFmt(tot)} jiwa`);
+    terpicu.slice(0, 10).forEach(h => L.push(`• ${titleCase(h.desa.desa)} — ${bbFmt(h.dampak.km2, 2)} km², ±${bbFmt(h.dampak.jiwa)} jiwa`));
+    if (terpicu.length > 10) L.push(`• … dan ${terpicu.length - 10} desa/kel lain`);
+  } else if (lv === 0) L.push('Tidak ada zona genangan terpicu.');
+  const nihil = hasil.filter(h => h.dampak.bendera.includes('⚑ zona 0 km²')).length;
+  if (nihil) L.push(`⚑ ${nihil} desa terpicu tetapi zonanya tak terpetakan (bukan berarti aman).`);
+  L.push('');
+  L.push('_Model indikatif (uji Banjarbakula, EWS Banjir Kalsel). Konfirmasi ke BPBD setempat._');
+  return { level: lv, teks: L.join('\n') };
+}
+function titleCase(s) { return String(s || '').toLowerCase().replace(/(^|[\s\-(])([a-z])/g, (m, a, b) => a + b.toUpperCase()); }
+
+function bbNomorWa(s) {
+  let d = String(s || '').replace(/\D/g, '');
+  if (d.startsWith('0')) d = '62' + d.slice(1);
+  return /^62\d{8,13}$/.test(d) ? d : null;
+}
+function bbTautanWa(nomor, teks) {
+  return 'https://wa.me/' + (nomor || '') + '?text=' + encodeURIComponent(teks);
+}
+/* Perlu kirim? Level naik selalu; level sama hanya setelah cooldown; turun -> pesan pemulihan opsional. */
+function bbPerluKirim(riwayat, kec, level, sekarang) {
+  if (level === null || level === undefined) return { kirim: false, alasan: 'level tidak diketahui' };
+  const r = riwayat[kec];
+  if (!r) return { kirim: level > 0, alasan: level > 0 ? 'peringatan pertama' : 'normal' };
+  if (level > r.level) return { kirim: true, alasan: 'level naik' };
+  if (level < r.level) return { kirim: true, alasan: 'level turun (pembaruan)' };
+  const jam = (sekarang - r.waktu) / 3.6e6;
+  return jam >= BB_CONFIG.waCooldownJam && level > 0
+    ? { kirim: true, alasan: `pengulangan setelah ${Math.floor(jam)} jam` }
+    : { kirim: false, alasan: `sudah dikirim ${bbFmt(jam, 1)} jam lalu` };
+}
+/* ---------- Detail desa (panel saat poligon diklik) */
+const BB_PDD = ['Tidak/belum sekolah', 'SD (tamat/belum)', 'SLTP', 'SLTA', 'Diploma/Sarjana+'];
+const BB_KERJA = ['Belum/tidak bekerja', 'Pertanian/peternakan', 'Nelayan', 'Wiraswasta', 'Pelajar/mahasiswa',
+  'ASN/guru/nakes', 'Pensiunan', 'Lainnya'];
+
+/* Status desa pada ketiga metode sekaligus — supaya HAND, GFI dan irisan bisa dibandingkan. */
+function bbRingkasDesa(desa, zona, pemicu) {
+  const o = {}; ['h', 'g', 's'].forEach(m => o[m] = bbDampakDesa(desa, zona, pemicu, m)); return o;
+}
+/* Tabel zona berjenjang Z1..Z3 × metode: km², % lahan, taksiran jiwa. null bila tak terbaca. */
+function bbTabelZona(desa, zona) {
+  if (!zona) return null;
+  const lahan = bbNum(zona.km2_lahan), popT = bbNum(zona.pop_ghsl);
+  return [1, 2, 3].map(k => {
+    const r = { kelas: k };
+    ['h', 'g', 's'].forEach(m => {
+      const km2 = bbNum(zona['km2_' + m + k]), pz = bbNum(zona['pop_' + m + k]);
+      r[m] = { km2, pct: km2 !== null && lahan ? km2 / lahan : null,
+        jiwa: pz !== null && popT && desa.pend ? Math.round(desa.pend * pz / popT) : null };
+    });
+    return r;
+  });
+}
+/* Profil masyarakat (Dukcapil 2020 sem. 1). Pembagi 0 -> null, bukan 0. */
+function bbProfilDesa(p) {
+  const bagi = (a, b) => (a === null || a === undefined || !b) ? null : a / b;
+  const sum = a => Array.isArray(a) ? a.reduce((x, y) => x + y, 0) : null;
+  return {
+    kepadatan: bagi(p.pend, p.luas),
+    anggotaKk: bagi(p.pend, p.kk),
+    rasioJk: bagi(p.lk, p.pr) === null ? null : 100 * p.lk / p.pr,
+    pBalita: bagi(p.b04, p.pend), pAnak: bagi(p.a514, p.pend), pLansia: bagi(p.l65, p.pend),
+    rentan: (p.b04 == null || p.l65 == null) ? null : p.b04 + p.l65,
+    pRentan: (p.b04 == null || p.l65 == null) ? null : bagi(p.b04 + p.l65, p.pend),
+    pPetaniNelayan: Array.isArray(p.kerja) ? bagi(p.kerja[1] + p.kerja[2], sum(p.kerja)) : null,
+    pdd: Array.isArray(p.pdd) ? p.pdd.map((v, i) => ({ label: BB_PDD[i], n: v, p: bagi(v, sum(p.pdd)) })) : null,
+    kerja: Array.isArray(p.kerja) ? p.kerja.map((v, i) => ({ label: BB_KERJA[i], n: v, p: bagi(v, sum(p.kerja)) })) : null
+  };
+}
+function bbPesanDesa(p, ringkas, ctx) {
+  const d = ringkas[ctx.metode], lv = d.level, pr = bbProfilDesa(p);
+  const L = [];
+  if (ctx.uji) L.push('*[UJI — SKENARIO, BUKAN PERINGATAN NYATA]*');
+  L.push(`${bbEmoji(lv)} *PERINGATAN DINI BANJIR — ${lv === null ? 'DATA TIDAK LENGKAP' : BB_LEVEL[lv].toUpperCase()}*`);
+  L.push(`${titleCase(p.desa)}, Kec. ${titleCase(p.kec)}, ${titleCase(p.kab)}`);
+  L.push(`Waktu: ${ctx.waktu} WITA`);
+  L.push('Pemicu: ' + (ctx.tma && ctx.tma.pos ? `TMA ${ctx.tma.pos.nama} ${bbFmt(ctx.tma.pos.tma, 2)} m` : 'TMA tidak terbaca') +
+    ' | ' + (ctx.hujan72 === null ? 'hujan 72 jam tidak tersedia' : `hujan ${ctx.modeHujan} 72 jam ${bbFmt(ctx.hujan72)} mm`));
+  if (lv > 0) L.push(`Zona genangan aktif (${BB_METODE[ctx.metode]}): ±${bbFmt(d.km2, 2)} km², ±${bbFmt(d.jiwa)} jiwa`);
+  else L.push(`Status: ${d.status}`);
+  L.push(`Penduduk ${bbFmt(p.pend)} jiwa (${bbFmt(p.kk)} KK); balita+lansia ±${bbFmt(pr.rentan)} jiwa perlu didahulukan.`);
+  L.push('', '_Model indikatif (EWS Banjir Kalsel). Konfirmasi ke BPBD setempat._');
+  return { level: lv, teks: L.join('\n') };
+}
+/* === BB-CORE:END === */
+if (typeof module !== 'undefined') module.exports = { BB_CONFIG, BB_LEVEL, bbCsvParse, bbBacaPos, bbLevelPos,
+  bbRasio, bbTmaKecamatan, bbKelasHujan, bbPemicu, bbDampakDesa, bbHujan72, bbPesanKecamatan, bbNomorWa,
+  bbTautanWa, bbPerluKirim, bbKesegaran, bbUmurJam, bbNum, titleCase,
+  bbRingkasDesa, bbTabelZona, bbProfilDesa, bbPesanDesa, bbHujanSkenario, bbMarginHujan };
