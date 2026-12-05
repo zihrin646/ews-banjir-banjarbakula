@@ -68,7 +68,7 @@ meta = {"imerg_last": "2026-12-05 03:30", "s1_scenes": 3, "s1_orbit_berpasangan"
 b = dinamis.rakit(kec, desa, meta)
 cek("B1 nilai & pembulatan", (b["kecamatan"][0]["rain24_mm"], b["kecamatan"][0]["soil_moisture"]), (12.3, 0.346))
 cek("B2 null tetap null, 0 tetap 0", (b["kecamatan"][1]["rain24_mm"], b["kecamatan"][1]["rain72_mm"]), (None, 0.0))
-cek("B3 komponen_hilang", b["kecamatan"][1]["komponen_hilang"], ["rain24_mm", "rain_fcst72_mm", "api_index", "soil_moisture"])
+cek("B3 komponen_hilang", b["kecamatan"][1]["komponen_hilang"], ["rain24_mm", "rain7d_mm", "rain_fcst72_mm", "api_index", "soil_moisture"])
 cek("B4 desa tercakup", b["desa"]["6303011001"], {"s1_km2": 0.5, "s1_cakupan": 0.8})
 cek("B5 cakupan < 50% -> tidak diketahui", b["desa"]["6303011002"]["s1_km2"], None)
 cek("B6 nol teramati = 0 sah", b["desa"]["6303011003"]["s1_km2"], 0.0)
@@ -179,38 +179,39 @@ b0 = riwayat.baris_dari_info(info)[0]
 cek("G4 rata-rata hujan berbobot luas", (b0["r72"], b0["r7d"], b0["o"], b0["b_km2"]), (100.0, None, 98, 3.212))
 cek("G5 CSV pulang-pergi (null tetap null)", riwayat.baca_csv(riwayat.tulis_csv([b0]))[0], b0)
 
-def rb(k, t, b, a, r72):
-    return {"k": k, "t": t, "o": 1, "b_km2": b, "a_km2": a, "r72": r72, "r7d": None}
+def rb(k, t, b, a, r7, r72=None):
+    return {"k": k, "t": t, "o": 1, "b_km2": b, "a_km2": a, "r72": r72, "r7d": r7}
 gj = {"features": [
     {"properties": {"kab": "A", "kec": "SATU"}, "geometry": {"type": "Polygon", "coordinates": [[[114.80, -3.40], [114.82, -3.40], [114.82, -3.42], [114.80, -3.40]]]}},
     {"properties": {"kab": "A", "kec": "DUA"}, "geometry": {"type": "Polygon", "coordinates": [[[114.85, -3.40], [114.87, -3.40], [114.87, -3.42], [114.85, -3.40]]]}},
     {"properties": {"kab": "A", "kec": "JAUH"}, "geometry": {"type": "Polygon", "coordinates": [[[116.00, -2.00], [116.02, -2.00], [116.02, -2.02], [116.00, -2.00]]]}}]}
 lahan = {"A|SATU": 100.0, "A|DUA": 100.0, "A|JAUH": 100.0}
-baris = [
-    rb("A|SATU", "2020-08-01", 0.5, 90, 5),      # musim kering: dasar 0,0056
-    rb("A|SATU", "2020-08-13", 0.5, 90, 0),
-    rb("A|SATU", "2021-01-10", 9.0, 90, 160),    # banjir
-    rb("A|SATU", "2021-01-22", 12.0, 90, 220),   # banjir
-    rb("A|SATU", "2021-02-03", 4.0, 90, 120),    # banjir (4,4 % >= 2 %)
-    rb("A|SATU", "2021-02-15", 1.0, 90, 130),    # tidak (1,1 %)
-    rb("A|SATU", "2021-03-01", 8.0, 30, 300),    # cakupan 30 % < 50 % -> dibuang
-    rb("A|SATU", "2021-03-13", 0.2, 90, None),   # hujan tak diketahui
-    rb("A|DUA", "2021-01-10", 3.0, 95, 150),     # banjir, tapi hanya 1 kejadian -> pakai sekitar
-    rb("A|DUA", "2021-08-10", 0.0, 95, 10),
-    rb("A|JAUH", "2021-01-10", 0.0, 95, 200),
+# Januari: sawah/rawa biasa tergenang 10 % (bukan banjir). Banjir = jauh di atas 10 %.
+baris = [rb("A|SATU", "%d-01-10" % y, 10.0, 100, 40) for y in (2018, 2019, 2020, 2022)] + [
+    rb("A|SATU", "2021-01-20", 30.0, 100, 165, 17),  # banjir: +20 poin, hujan 7 hari 165 (72 j hanya 17)
+    rb("A|SATU", "2021-01-08", 18.0, 100, 90),       # banjir: +8 poin
+    rb("A|SATU", "2017-01-10", 13.0, 100, 120),      # +3 poin < 5 -> biasa
+    rb("A|SATU", "2019-09-28", 30.0, 100, 2),        # kemarau tanpa hujan -> anomali kering, bukan banjir
+    rb("A|SATU", "2019-09-16", 1.0, 100, 0), rb("A|SATU", "2019-09-04", 1.0, 100, 0), rb("A|SATU", "2020-09-04", 1.0, 100, 0),
+    rb("A|SATU", "2018-03-13", 99.0, 100, 160),      # fraksi > 0,98 -> artefak, dibuang
+    rb("A|SATU", "2021-02-01", 40.0, 30, 300),       # cakupan 30 % -> dibuang
+    rb("A|SATU", "2024-12-20", 25.0, 100, 140),      # Desember: hanya 1 sampel -> pembanding median semua (10 %) -> banjir
+    rb("A|DUA", "2021-01-20", 20.0, 100, 150),       # bulan dgn 1 sampel -> median semua; banjir 1 kali -> pakai sekitar
+    rb("A|DUA", "2021-08-10", 0.0, 100, 10),
+    rb("A|JAUH", "2021-01-20", 0.0, 100, 200),
 ]
 hs = riwayat.ringkas(baris, lahan, gj, R, sekarang=dt.datetime(2026, 12, 6))
 s1 = hs["kecamatan"]["A|SATU"]
-cek("G6 cakupan < 50 % dibuang", s1["n_lintasan"], 7)
-cek("G7 jumlah banjir", s1["n_banjir"], 3)
-cek("G8 hujan mulai banjir (p25/min/median)", (s1["hujan72_p25"], s1["hujan72_min"], s1["hujan72_median"]), (140.0, 120, 160))
-cek("G9 tabel peluang >=150 mm", [r for r in s1["tabel"] if r[0] == 150][0], [150, 2, 2])
-cek("G10 kejadian terbaru dulu", [e[0] for e in s1["kejadian"]], ["2021-02-03", "2021-01-22", "2021-01-10"])
+cek("G6 artefak & cakupan rendah dibuang", s1["n_lintasan"], 12)
+cek("G7 banjir = di atas kebiasaan bulan + ada hujan", s1["n_banjir"], 3)
+cek("G8 kemarau tanpa hujan dicatat terpisah", s1["n_anomali_kering"], 1)
+cek("G9 hujan 7 hari saat mulai (p25/min/median)", (s1["hujan7_p25"], s1["hujan7_min"], s1["hujan7_median"]), (115.0, 90, 140))
+cek("G10 kejadian terbaru dulu + anomali", [(e[0], e[3]) for e in s1["kejadian"]], [("2024-12-20", 0.15), ("2021-01-20", 0.2), ("2021-01-08", 0.08)])
+cek("G11 tabel peluang >=150 mm", [r for r in s1["tabel"] if r[0] == 150][0], [150, 1, 1])
 d2 = hs["kecamatan"]["A|DUA"]
-cek("G11 sedikit kejadian -> gabung tetangga", (d2["sumber"], d2["sekitar"]["kecamatan"], d2["sekitar"]["n_banjir"]), ("sekitar", ["SATU"], 4))
-cek("G12 kecamatan jauh tidak digabung", (hs["kecamatan"]["A|JAUH"]["sumber"], hs["kecamatan"]["A|JAUH"]["n_banjir"]), ("kecamatan", 0))
-cek("G13 tanpa kejadian: ambang None, bukan 0", hs["kecamatan"]["A|JAUH"]["hujan72_p25"], None)
-cek("G14 periode", hs["periode"], ["2020-08-01", "2021-08-10"])
+cek("G12 sedikit kejadian -> gabung tetangga", (d2["sumber"], d2["sekitar"]["kecamatan"], d2["sekitar"]["n_banjir"]), ("sekitar", ["SATU"], 4))
+cek("G13 kecamatan jauh tidak digabung; ambang None bukan 0",
+    (hs["kecamatan"]["A|JAUH"]["sumber"], hs["kecamatan"]["A|JAUH"]["n_banjir"], hs["kecamatan"]["A|JAUH"]["hujan7_p25"]), ("kecamatan", 0, None))
 
 print("\n%d lulus, %d gagal" % (lulus, gagal))
 sys.exit(1 if gagal else 0)

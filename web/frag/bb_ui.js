@@ -71,8 +71,9 @@
         dampak: bbDampakDesa(f.properties, S.zona ? S.zona[f.properties.kode] : undefined, pemicu, S.metode) }));
       const terpicu = desa.filter(d => d.dampak.level > 0);
       const lv = pemicu.kelas === null ? null : (terpicu.length ? Math.max(...terpicu.map(d => d.dampak.level)) : 0);
-      const riw = bbRiwayatBanding(S.riwBanjir && S.riwBanjir.kecamatan ? S.riwBanjir.kecamatan[kunciKec(kec)] : null, hujan);
-      return { kec, tma, hujan, prak, din, pemicu, desa, lv, riw, margin: bbMarginHujan(pemicu, hujan), nTerpicu: terpicu.length,
+      const hujan7 = bbHujan7(din ? din.rain7d_mm : null, din ? din.rain72_mm : null, hujan, S.modeHujan);
+      const riw = bbRiwayatBanding(S.riwBanjir && S.riwBanjir.kecamatan ? S.riwBanjir.kecamatan[kunciKec(kec)] : null, hujan7);
+      return { kec, tma, hujan, hujan7, prak, din, pemicu, desa, lv, riw, margin: bbMarginHujan(pemicu, hujan), nTerpicu: terpicu.length,
         jiwa: terpicu.reduce((a, d) => a + (d.dampak.jiwa || 0), 0),
         km2: terpicu.reduce((a, d) => a + (d.dampak.km2 || 0), 0),
         jiwaNull: terpicu.some(d => d.dampak.jiwa === null) };
@@ -248,72 +249,82 @@
     const tr = document.querySelector(`#bbTbKec tr[data-k="${k}"]`); if (tr) tr.scrollIntoView({ block: 'nearest' });
   }
 
-  /* ---------------- RIWAYAT BANJIR (Sentinel-1 2017–kini vs hujan IMERG) */
+  /* ---------------- RIWAYAT BANJIR (Sentinel-1 2017–kini vs hujan IMERG 7 hari) */
   function labelZonaTeknis() {
     const z = S.zonaInfo || {};
     return `Teknis: ${z.sumber || 'zona HAND/GFI'} · ambang GFI ${z.gfiKalibrasi ? 'terkalibrasi' : 'dipadankan dengan luas zona HAND'}` +
       `${z.ambang ? ' (' + z.ambang + ')' : ''}. Validasi banjir Jan 2021: HAND, GFI dan irisannya setara (CSI ±0,47).`;
   }
-  const labelRiw = () => uji() ? '(simulasi)' : S.modeHujan === 'teramati' ? '(teramati)' : '(prakiraan)';
+  const labelH7 = () => S.modeHujan === 'teramati' ? '7 hari terakhir (IMERG)'
+    : `±3 hari lalu (IMERG) + 3 hari ke depan (${uji() ? 'simulasi' : 'prakiraan'})`;
   function riwSel(b) {
     if (!b) return '';
-    if (!b.nBanjir) return '<br><span class="note" title="Satelit belum pernah melihat genangan di sini sejak 2017">riwayat: –</span>';
+    if (!b.nBanjir) return '<br><span class="note" title="Satelit belum pernah melihat genangan luar biasa di sini sejak 2017">riwayat: –</span>';
     if (b.ambang === null) return '';
-    return `<br><span class="note ${b.lewat ? 'riw-lewat' : ''}" title="${bbRiwayatKalimat(b)}">${b.lewat ? '⚠ ' : ''}riwayat ≥${bbFmt(b.ambang)}${b.sumber === 'sekitar' ? '*' : ''}</span>`;
+    const t = bbRiwayatKalimat(b) + (b.hujan7 !== null ? ` Hujan 7 hari ${labelH7()}: ${bbFmt(b.hujan7)} mm.` : '');
+    return `<br><span class="note ${b.lewat ? 'riw-lewat' : ''}" title="${t}">${b.lewat ? '⚠ ' : ''}riwayat ≥${bbFmt(b.ambang)}/7h${b.sumber === 'sekitar' ? '*' : ''}</span>`;
+  }
+  function kalimatKini(b) {
+    if (!b || b.ambang === null) return '';
+    if (b.hujan7 === null) return `<p class="note">Hujan 7 hari saat ini tidak diketahui (data IMERG atau prakiraan belum ada).</p>`;
+    return `<div class="${b.lewat ? 'warn' : 'note'}" style="font-size:12.5px">Hujan 7 hari ${labelH7()}: <b>${bbFmt(b.hujan7)} mm</b> — ` +
+      (b.lewat ? '<b class="riw-lewat">sudah setara dengan hujan saat genangan luar biasa dulu mulai terlihat.</b>'
+        : `masih ${bbFmt(b.ambang - b.hujan7)} mm di bawahnya.`) + '</div>';
   }
   function riwDesaHtml(h) {
     const b = h.riw;
     if (!S.riwBanjir) return '<p class="note">Belum tersedia — dihitung server saat workflow dijalankan dengan mode <b>semua</b>.</p>';
-    let s = `<p style="font-size:12.5px;margin:4px 0">${bbRiwayatKalimat(b)}</p>`;
-    if (b && b.ambang !== null && h.hujan !== null)
-      s += `<p style="font-size:12.5px;margin:4px 0">Hujan 72 jam ${labelRiw()}: <b>${bbFmt(h.hujan)} mm</b> → ` +
-        (b.lewat ? '<b class="riw-lewat">sudah setara dengan hujan saat genangan dulu mulai terlihat</b>.' : `masih ${bbFmt(b.ambang - h.hujan)} mm di bawahnya.`) + '</p>';
+    let s = `<p style="font-size:12.5px;margin:4px 0">${bbRiwayatKalimat(b)}</p>` + kalimatKini(b);
     if (b && b.peluang !== null)
-      s += `<p class="note">Dari ${bbFmt(b.nSerupa)} kali hujan 72 jam ≥ ${bbFmt(b.mmSerupa)} mm, satelit melihat genangan ${bbFmt(b.mSerupa)} kali (${bbFmt(100 * b.peluang)} %).</p>`;
+      s += `<p class="note">Dari ${bbFmt(b.nSerupa)} kali hujan 7 hari ≥ ${bbFmt(b.mmSerupa)} mm, satelit melihat genangan luar biasa ${bbFmt(b.mSerupa)} kali (${bbFmt(100 * b.peluang)} %).</p>`;
     return s + '<p class="note">Rincian kejadian di tab <b>Riwayat Banjir</b>.</p>';
   }
   function gambarBanjir() {
     const el = $('bbPaneBanjir'); if (!el) return;
     const R = S.riwBanjir;
-    const catatan = '<p class="note">Cara membaca: satelit radar Sentinel-1 memotret kawasan ini tiap 6–12 hari sejak 2017. ' +
-      'Setiap kali air terlihat menggenangi lahan (lebih luas dari biasanya pada musim kemarau), hujan 72 jam sebelum pemotretan dicatat. ' +
+    const catatan = '<p class="note"><b>Cara membaca.</b> Satelit radar Sentinel-1 memotret kawasan ini tiap 6–12 hari sejak 2017. ' +
+      '"Genangan luar biasa" = air menutupi lahan landai lebih luas dari <i>kebiasaan bulan yang sama</i> (sawah yang digenangi dan rawa pasang surut sudah dihitung sebagai biasa), ' +
+      'didahului hujan. Yang dicatat adalah hujan 7 hari sebelum pemotretan, karena satelit sering lewat beberapa hari setelah puncak hujan.<br>' +
       '<b>Batasan:</b> banjir singkat di antara dua pemotretan bisa terlewat; genangan di permukiman padat dan di bawah pepohonan sulit terlihat; ' +
-      'yang dihitung hanya hujan di kecamatan itu, padahal banjir sungai juga dipicu hujan di hulu. * = memakai kecamatan sekitar karena kejadian di kecamatan itu sendiri sedikit.</p>';
-    if (!R) { el.innerHTML = '<p class="note">Riwayat banjir belum dihitung. Jalankan workflow GitHub dengan mode <b>semua</b>; hitungan pertama (2017–kini) bisa butuh lebih dari satu kali run.</p>' + catatan; return; }
+      'yang dihitung hanya hujan di kecamatan itu, padahal banjir sungai juga dipicu hujan di hulu dan pasang. ' +
+      'Lahan yang menggelap tanpa hujan (kemungkinan kering/terbakar) tidak dihitung. * = memakai kecamatan sekitar karena kejadian di kecamatan itu sendiri sedikit.</p>';
+    if (!R) { el.innerHTML = '<p class="note">Riwayat banjir belum dihitung. Jalankan workflow GitHub dengan mode <b>semua</b>.</p>' + catatan; return; }
     const h = S.pilih ? S.hasil.find(x => kunciKec(x.kec) === S.pilih) : null;
     if (h && R.kecamatan[S.pilih]) {
       const r = R.kecamatan[S.pilih], b = h.riw, st = b.sumber === 'sekitar' ? r.sekitar : r;
       const kej = (r.kejadian || []).map(e => `<tr><td>${new Date(e[0] + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</td>` +
-        `<td class="n">${bbFmt(e[1], 2)}</td><td class="n">${bbFmt(100 * e[2], 1)} %</td><td class="n">${e[3] === null ? '–' : bbFmt(e[3])}</td><td class="n">${e[4] === null ? '–' : bbFmt(e[4])}</td></tr>`).join('');
+        `<td class="n">${bbFmt(e[1], 1)}</td><td class="n">${bbFmt(100 * e[2], 0)} %</td><td class="n">+${bbFmt(100 * e[3], 0)}</td>` +
+        `<td class="n">${e[4] === null ? '–' : bbFmt(e[4])}</td><td class="n">${e[5] === null ? '–' : bbFmt(e[5])}</td></tr>`).join('');
       const tab = (st.tabel || []).map(t => `<tr class="${b.mmSerupa === t[0] ? 'aktif' : ''}"><td>≥ ${t[0]} mm</td><td class="n">${t[1]}</td><td class="n">${t[2]}</td>` +
         `<td class="n">${t[1] >= 3 ? bbFmt(100 * t[2] / t[1]) + ' %' : '<span class="note">sedikit data</span>'}</td></tr>`).join('');
       el.innerHTML = `<div class="row"><button class="btn" id="bbRiwSemua">← Semua kecamatan</button></div>
         <h3 style="margin-top:4px">Kec. ${titleCase(h.kec.kec)} <span class="note">${titleCase(h.kec.kab)}</span></h3>
         <p style="font-size:12.5px">${bbRiwayatKalimat(b)}</p>
         ${b.sumber === 'sekitar' ? `<p class="note">* Kejadian di kecamatan ini sendiri hanya ${r.n_banjir}; dipakai gabungan dengan: ${b.sekitar.map(titleCase).join(', ')} (≤ ${R.parameter.tetangga_km} km).</p>` : ''}
-        ${h.hujan !== null && b.ambang !== null ? `<div class="${b.lewat ? 'warn' : 'note'}" style="font-size:12.5px">Hujan 72 jam ${labelRiw()}: <b>${bbFmt(h.hujan)} mm</b> — ${b.lewat ? 'sudah setara dengan hujan saat genangan dulu mulai terlihat.' : 'masih di bawah hujan saat genangan dulu mulai terlihat.'}</div>` : ''}
-        <h3>Seberapa sering hujan sebesar ini disertai genangan</h3>
-        <table><thead><tr><th>Hujan 72 jam</th><th class="n">Kali terjadi</th><th class="n">Disertai genangan</th><th class="n">Peluang</th></tr></thead><tbody>${tab}</tbody></table>
-        <h3>Kejadian genangan terlihat satelit${r.kejadian && r.kejadian.length >= 40 ? ' (40 terbaru)' : ''}</h3>
-        ${kej ? `<table><thead><tr><th>Tanggal</th><th class="n">Luas km²</th><th class="n">% lahan</th><th class="n">Hujan 72 j</th><th class="n">Hujan 7 hari</th></tr></thead><tbody>${kej}</tbody></table>`
+        ${kalimatKini(b)}
+        <h3>Seberapa sering hujan sebesar ini disertai genangan luar biasa</h3>
+        <table><thead><tr><th>Hujan 7 hari</th><th class="n">Kali terjadi</th><th class="n">Disertai genangan</th><th class="n">Peluang</th></tr></thead><tbody>${tab}</tbody></table>
+        <h3>Kejadian genangan luar biasa${r.kejadian && r.kejadian.length >= 40 ? ' (40 terbaru)' : ''}</h3>
+        ${kej ? `<table><thead><tr><th>Tanggal potret</th><th class="n">Luas km²</th><th class="n">% lahan</th><th class="n" title="poin persen di atas kebiasaan bulan itu">di atas biasa</th><th class="n">Hujan 72 j</th><th class="n">Hujan 7 hari</th></tr></thead><tbody>${kej}</tbody></table>`
           : '<p class="note">Belum ada kejadian di kecamatan ini sendiri.</p>'}
-        <p class="note">${bbFmt(r.n_lintasan)} pemotretan satelit yang cukup menutupi lahan kecamatan ini (${(R.periode || []).join(' s.d. ')}). Lahan yang dipantau: ${bbFmt(r.lahan_km2, 1)} km² (landai, bukan air permanen).</p>${catatan}`;
+        <p class="note">${bbFmt(r.n_lintasan)} pemotretan yang cukup menutupi lahan kecamatan ini (${(R.periode || []).join(' s.d. ')}); lahan landai yang dipantau ${bbFmt(r.lahan_km2, 1)} km².
+          ${r.n_anomali_kering ? `${r.n_anomali_kering} pemotretan lain menunjukkan lahan menggelap tanpa hujan dan tidak dihitung.` : ''}</p>${catatan}`;
       $('bbRiwSemua').onclick = () => { S.pilih = null; gambarTabel(); gambarBanjir(); };
       return;
     }
     const rows = S.hasil.map(x => ({ x, r: R.kecamatan[kunciKec(x.kec)] })).filter(o => o.r)
       .sort((a, c) => (c.r.n_banjir - a.r.n_banjir) || a.x.kec.kec.localeCompare(c.x.kec.kec));
-    el.innerHTML = `<p class="note">Klik kecamatan untuk melihat daftar kejadian dan peluangnya. Periode: ${(R.periode || []).join(' s.d. ')} · diperbarui ${new Date(R.generated).toLocaleDateString('id-ID')}.</p>
-      <table><thead><tr><th>Kecamatan</th><th class="n">Kali tergenang</th><th class="n">Hujan 72 j saat mulai</th><th class="n">Hujan sekarang</th></tr></thead><tbody>` +
+    el.innerHTML = `<p class="note">Klik kecamatan untuk melihat daftar kejadian dan peluangnya. Periode ${(R.periode || []).join(' s.d. ')} · diperbarui ${new Date(R.generated).toLocaleDateString('id-ID')}.
+      Hujan 7 hari kini = ${labelH7()}.</p>
+      <table><thead><tr><th>Kecamatan</th><th class="n">Genangan luar biasa</th><th class="n">Hujan 7 hari saat mulai</th><th class="n">Hujan 7 hari kini</th></tr></thead><tbody>` +
       rows.map(({ x, r }) => { const b = x.riw;
         return `<tr data-rk="${kunciKec(x.kec)}" style="cursor:pointer"><td>${titleCase(x.kec.kec)}<br><span class="note">${titleCase(x.kec.kab)}</span></td>
           <td class="n">${r.n_banjir} <span class="note">/ ${r.n_lintasan}</span></td>
           <td class="n">${b.ambang === null ? '–' : '≥ ' + bbFmt(b.ambang) + ' mm' + (b.sumber === 'sekitar' ? '*' : '')}</td>
-          <td class="n ${b.lewat ? 'riw-lewat' : ''}">${x.hujan === null ? '–' : bbFmt(x.hujan) + (b.lewat ? ' ⚠' : '')}</td></tr>`; }).join('') +
+          <td class="n ${b.lewat ? 'riw-lewat' : ''}">${b.hujan7 === null ? '–' : bbFmt(b.hujan7) + (b.lewat ? ' ⚠' : '')}</td></tr>`; }).join('') +
       `</tbody></table>${catatan}`;
     el.querySelectorAll('tr[data-rk]').forEach(tr => tr.onclick = () => pilihKec(tr.dataset.rk));
   }
-
   /* ---------------- DETAIL DESA */
   const pct = (x, d) => x === null || x === undefined ? '–' : bbFmt(100 * x, d === undefined ? 1 : d) + ' %';
   function cariHasilDesa(kode) {
@@ -344,7 +355,8 @@
     const amatHtml = !D ? '<p class="note">Belum ada data harian dari server (GitHub Actions).</p>' : `<div class="kv">
         <div><b>${sv && sv.s1_km2 !== null && sv.s1_km2 !== undefined ? bbFmt(sv.s1_km2, 2) + ' km²' : 'tidak diketahui'}</b><span>Genangan Sentinel-1, 12 hari (lintasan ${D.s1_last || '–'}) · cakupan ${sv && sv.s1_cakupan !== null && sv.s1_cakupan !== undefined ? pct(sv.s1_cakupan, 0) : '–'}</span></div>
         <div><b>${dk && dk.rain24_mm !== null ? bbFmt(dk.rain24_mm, 1) + ' mm' : 'tidak diketahui'}</b><span>Hujan teramati 24 j (IMERG, kecamatan)</span></div>
-        <div><b>${dk && dk.rain72_mm !== null ? bbFmt(dk.rain72_mm, 1) + ' mm' : 'tidak diketahui'}</b><span>Hujan teramati 72 j (IMERG)</span></div>
+        <div><b>${dk && dk.rain72_mm !== null ? bbFmt(dk.rain72_mm, 1) + ' mm' : 'tidak diketahui'}</b><span>Hujan teramati 72 j (IMERG s.d. ${D.imerg_last || '–'} UTC)</span></div>
+        <div><b>${dk && dk.rain7d_mm !== null && dk.rain7d_mm !== undefined ? bbFmt(dk.rain7d_mm, 1) + ' mm' : 'tidak diketahui'}</b><span>Hujan teramati 7 hari (IMERG)</span></div>
         <div><b>${dk && dk.rain_fcst72_mm !== null ? bbFmt(dk.rain_fcst72_mm, 0) + ' mm' : 'tidak diketahui'}</b><span>Prakiraan GFS 72 j (server)</span></div>
         <div><b>${dk && dk.api_index !== null ? bbFmt(dk.api_index, 1) : 'tidak diketahui'}</b><span>Indeks hujan anteseden (API 15 hari)</span></div>
         <div><b>${dk && dk.soil_moisture !== null ? bbFmt(dk.soil_moisture, 3) + ' m³/m³' : 'tidak diketahui'}</b><span>Lengas tanah permukaan (SMAP)</span></div></div>

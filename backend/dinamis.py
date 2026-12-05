@@ -37,6 +37,12 @@ def bangun(ee, cfg, now_ms=None):
     smap = ee.ImageCollection("NASA/SMAP/SPL4SMGP/007")
     s1 = ee.ImageCollection("COPERNICUS/S1_GRD")
     gfs = ee.ImageCollection("NOAA/GFS0P25")
+    # IMERG di EE tertunda ±1,5 hari. Jendela "sekarang-24 jam" selalu kosong dan
+    # "sekarang-72 jam" hanya berisi ±36 jam. Jendela teramati karena itu diakhiri pada
+    # citra IMERG TERAKHIR yang tersedia (imerg_last), bukan pada waktu skrip jalan.
+    imerg9 = imerg.filterDate(now.advance(-9, "day"), now)
+    t_imerg = ee.Date(ee.Algorithms.If(imerg9.size().gt(0), imerg9.aggregate_max("system:time_start"),
+                                       now.millis())).advance(30, "minute")   # tanpa citra: jendela kosong -> null
     gsw = ee.Image("JRC/GSW1_4/GlobalSurfaceWater").select("occurrence")
     slope = ee.Terrain.slope(ee.Image("USGS/SRTMGL1_003"))
     hand = ee.Image("MERIT/Hydro/v1_0_1").select("hnd")
@@ -82,8 +88,9 @@ def bangun(ee, cfg, now_ms=None):
         return lengkapi(f, "total_precipitation_surface").sum()
 
     hujan = ee.Image.cat([
-        rain_accum(H24, now).rename("rain24_mm"),
-        rain_accum(H72, now).rename("rain72_mm"),
+        rain_accum(t_imerg.advance(-24, "hour"), t_imerg).rename("rain24_mm"),
+        rain_accum(t_imerg.advance(-72, "hour"), t_imerg).rename("rain72_mm"),
+        rain_accum(t_imerg.advance(-168, "hour"), t_imerg).rename("rain7d_mm"),
         forecast_rain().rename("rain_fcst72_mm"),
         api_image().rename("api_index"),
         soil_image().rename("soil_moisture"),
@@ -139,7 +146,7 @@ def bangun(ee, cfg, now_ms=None):
 
     # Penanda TIDAK_ADA (teks), bukan None: di klien Python, None sebagai argumen
     # ee.Algorithms bisa terbaca "argumen tidak diisi". Diubah ke null di rakit().
-    imerg72 = imerg.filterDate(H72, now)
+    imerg72 = imerg9
     gfs30 = gfs.filterDate(now.advance(-30, "hour"), now)
     meta = ee.Dictionary({
         "imerg_last": ee.Algorithms.If(imerg72.size().gt(0),
@@ -155,7 +162,7 @@ def bangun(ee, cfg, now_ms=None):
     return {"kec": statistik_kec, "desa": statistik_desa, "meta": meta}
 
 
-KOLOM_KEC = ["rain24_mm", "rain72_mm", "rain_fcst72_mm", "api_index", "soil_moisture"]
+KOLOM_KEC = ["rain24_mm", "rain72_mm", "rain7d_mm", "rain_fcst72_mm", "api_index", "soil_moisture"]
 
 
 def rakit(kec_info, desa_info, meta):

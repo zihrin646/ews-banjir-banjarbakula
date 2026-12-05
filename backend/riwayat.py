@@ -11,9 +11,11 @@ Satu baris per (kecamatan, lintasan). Dihitung per BULAN dan disimpan bertambah
 (api/riwayat/baris.csv), jadi run berikutnya hanya menghitung bulan yang belum ada
 plus dua bulan terakhir — hemat kuota Earth Engine dan bisa dilanjutkan bila terpotong.
 
-Ringkasan (api/riwayat.json) per kecamatan: jumlah lintasan, jumlah kali tergenang,
-hujan 72 jam saat genangan mulai terlihat (persentil 25 / terendah / median),
-dan peluang empiris "dari N lintasan dengan hujan ≥ X mm, M disertai genangan".
+Ringkasan (api/riwayat.json) per kecamatan: jumlah pemotretan, jumlah genangan luar biasa
+(lebih luas dari kebiasaan bulan itu, lihat tandai()), hujan 7 HARI sebelum genangan terlihat
+(persentil 25 / terendah / median) dan peluang empiris "dari N pemotretan dengan hujan 7 hari
+≥ X mm, M disertai genangan". Hujan 7 hari dipakai karena satelit sering memotret beberapa
+hari setelah puncak hujan (banjir Jan 2021: hujan 72 jam ±17 mm, hujan 7 hari ±165 mm).
 Kecamatan dengan < min_kejadian genangan memakai gabungan kecamatan sekitar (≤ tetangga_km).
 
 Batasan (ditulis juga di halaman): satelit lewat tiap 6–12 hari, jadi banjir singkat
@@ -257,35 +259,52 @@ def _jarak_km(a, b):
 
 
 def tandai(baris, lahan, R):
-    """Saring lintasan yang cukup teramati, lalu tandai genangan per kecamatan
-    (relatif terhadap genangan khas musim kering kecamatan itu sendiri)."""
+    """Tandai genangan LUAR BIASA per kecamatan.
+
+    Sawah yang digenangi dan rawa pasang surut basah setiap musim hujan, jadi
+    pembandingnya adalah genangan KHAS BULAN KALENDER YANG SAMA di kecamatan itu
+    (median 2017–kini), bukan musim kemarau. Genangan dihitung banjir bila:
+      · melebihi kebiasaan bulan itu >= anomali_min (fraksi lahan) dan >= banjir_km2_min, dan
+      · hujan 7 hari sebelum pemotretan >= hujan7_min. Tanpa syarat ini, gambut kering
+        dan bekas terbakar (Sep–Okt 2019, 2023, 2026) ikut terbaca sebagai air.
+    Pemotretan dengan fraksi > frac_maks dibuang (artefak mosaik).
+    """
     per = {}
     for r in baris:
         dom = lahan.get(r["k"])
         if not dom or r["a_km2"] is None or r["a_km2"] < R["cakupan_min"] * dom:
             continue
-        r = dict(r, frac=(r["b_km2"] or 0.0) / r["a_km2"])
-        per.setdefault(r["k"], []).append(r)
-    b1, b2 = R["bulan_kering"]
+        f = (r["b_km2"] or 0.0) / r["a_km2"]
+        if f > R["frac_maks"]:
+            continue
+        per.setdefault(r["k"], []).append(dict(r, frac=f))
     for k, rs in per.items():
-        kering = [r["frac"] for r in rs if b1 <= int(r["t"][5:7]) <= b2]
-        dasar = _median(kering) if kering else 0.0
-        batas = max(R["banjir_frac_min"], (dasar or 0.0) + R["naik_frac"])
+        semua = _median([r["frac"] for r in rs]) or 0.0
+        bulan = {}
         for r in rs:
-            r["banjir"] = r["b_km2"] >= R["banjir_km2_min"] and r["frac"] >= batas
-            r["dasar"] = dasar
+            bulan.setdefault(r["t"][5:7], []).append(r["frac"])
+        khas = {m: (_median(v) if len(v) >= R["min_sampel_bulan"] else semua) for m, v in bulan.items()}
+        for r in rs:
+            r["khas"] = khas[r["t"][5:7]]
+            r["anomali"] = r["frac"] - r["khas"]
+            luar_biasa = r["anomali"] >= R["anomali_min"] and r["b_km2"] >= R["banjir_km2_min"]
+            basah = r["r7d"] is not None and r["r7d"] >= R["hujan7_min"]
+            r["banjir"] = luar_biasa and basah
+            r["kering"] = luar_biasa and not basah        # kemungkinan lahan kering/terbakar
     return per
 
 
 def _statistik(rs, R):
-    hujan_banjir = [r["r72"] for r in rs if r["banjir"] and r["r72"] is not None]
+    h7 = [r["r7d"] for r in rs if r["banjir"] and r["r7d"] is not None]
+    h72 = [r["r72"] for r in rs if r["banjir"] and r["r72"] is not None]
     tabel = []
     for x in R["ambang_mm"]:
-        lewat = [r for r in rs if r["r72"] is not None and r["r72"] >= x]
+        lewat = [r for r in rs if r["r7d"] is not None and r["r7d"] >= x]
         tabel.append([x, len(lewat), sum(1 for r in lewat if r["banjir"])])
     return {"n_lintasan": len(rs), "n_banjir": sum(1 for r in rs if r["banjir"]),
-            "hujan72_p25": _persentil(hujan_banjir, 0.25), "hujan72_min": min(hujan_banjir) if hujan_banjir else None,
-            "hujan72_median": _median(hujan_banjir), "tabel": tabel}
+            "n_anomali_kering": sum(1 for r in rs if r["kering"]),
+            "hujan7_p25": _persentil(h7, 0.25), "hujan7_min": min(h7) if h7 else None, "hujan7_median": _median(h7),
+            "hujan72_median": _median(h72), "tabel": tabel}
 
 
 def ringkas(baris, lahan, gj_kec, R, sekarang=None):
@@ -293,16 +312,16 @@ def ringkas(baris, lahan, gj_kec, R, sekarang=None):
     pusat = pusat_kecamatan(gj_kec)
     keluar = {"generated": (sekarang or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "periode": [min((r["t"] for r in baris), default=None), max((r["t"] for r in baris), default=None)],
-              "parameter": {k: R[k] for k in ("cakupan_min", "banjir_frac_min", "banjir_km2_min", "naik_frac",
-                                               "tetangga_km", "min_kejadian", "bulan_kering")},
+              "parameter": {k: R[k] for k in ("cakupan_min", "anomali_min", "banjir_km2_min", "hujan7_min",
+                                               "tetangga_km", "min_kejadian", "ambang_mm")},
               "kecamatan": {}}
     for k in pusat:
         rs = per.get(k, [])
         st = _statistik(rs, R)
         kejadian = sorted((r for r in rs if r["banjir"]), key=lambda r: r["t"], reverse=True)
         st.update({"lahan_km2": round(lahan[k], 2) if lahan.get(k) else None,
-                   "dasar_frac": round(rs[0]["dasar"], 4) if rs else None,
-                   "kejadian": [[r["t"], round(r["b_km2"], 2), round(r["frac"], 3), r["r72"], r["r7d"]] for r in kejadian[:40]],
+                   "kejadian": [[r["t"], round(r["b_km2"], 2), round(r["frac"], 3), round(r["anomali"], 3), r["r72"], r["r7d"]]
+                                for r in kejadian[:40]],
                    "sumber": "kecamatan"})
         if st["n_banjir"] < R["min_kejadian"]:
             sekitar = sorted((j for j in pusat if j != k and _jarak_km(pusat[k], pusat[j]) <= R["tetangga_km"]),

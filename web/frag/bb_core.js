@@ -225,19 +225,27 @@ function bbMarginHujan(pemicu, hujan) {
   return { ke, mm: Math.max(0, Math.round((BB_CONFIG.hujanKelas[ke - 1] - hujan) * 10) / 10) };
 }
 
-/* ---------- Riwayat banjir (genangan Sentinel-1 2017–kini vs hujan IMERG 72 jam, per kecamatan)
- * r = api/riwayat.json -> kecamatan[k]. Kecamatan dengan < 3 kejadian memakai gabungan sekitar.
+/* ---------- Riwayat banjir (genangan Sentinel-1 2017–kini vs hujan IMERG 7 hari, per kecamatan)
+ * r = api/riwayat.json -> kecamatan[k]. "Genangan luar biasa" = lebih luas dari kebiasaan bulan
+ * kalender yang sama dan didahului hujan. Hujan 7 hari dipakai karena satelit sering memotret
+ * beberapa hari setelah puncak hujan. Kecamatan dengan < 3 kejadian memakai gabungan sekitar.
  * Nol bukan netral: tanpa kejadian -> ambang null ("belum pernah terlihat"), bukan "aman". */
-function bbRiwayatBanding(r, hujan) {
+function bbHujan7(teramati7, teramati72, hujan72, mode) {
+  if (mode === 'teramati') return teramati7 === null || teramati7 === undefined ? null : teramati7;
+  if (teramati72 === null || teramati72 === undefined || hujan72 === null || hujan72 === undefined) return null;
+  return Math.round((teramati72 + hujan72) * 10) / 10;      // ±3 hari lalu (IMERG) + 3 hari ke depan
+}
+function bbRiwayatBanding(r, hujan7) {
   if (!r) return null;
   const sekitar = r.sumber === 'sekitar' && r.sekitar;
   const st = sekitar ? r.sekitar : r;
   const out = { sumber: sekitar ? 'sekitar' : 'kecamatan', sekitar: sekitar ? r.sekitar.kecamatan : [],
-    nLintasan: st.n_lintasan, nBanjir: st.n_banjir, ambang: st.hujan72_p25, min: st.hujan72_min, median: st.hujan72_median,
-    lewat: null, peluang: null, nSerupa: null, mSerupa: null, mmSerupa: null };
-  if (hujan !== null && hujan !== undefined && out.ambang !== null && out.ambang !== undefined) out.lewat = hujan >= out.ambang;
-  if (hujan !== null && hujan !== undefined && st.tabel) {
-    const b = st.tabel.filter(t => t[0] <= hujan && t[1] >= 3).pop();     // < 3 lintasan: terlalu sedikit untuk peluang
+    nLintasan: st.n_lintasan, nBanjir: st.n_banjir, ambang: st.hujan7_p25, min: st.hujan7_min, median: st.hujan7_median,
+    hujan7: hujan7 === undefined ? null : hujan7, lewat: null, peluang: null, nSerupa: null, mSerupa: null, mmSerupa: null };
+  const ada = hujan7 !== null && hujan7 !== undefined;
+  if (ada && out.ambang !== null && out.ambang !== undefined) out.lewat = hujan7 >= out.ambang;
+  if (ada && st.tabel) {
+    const b = st.tabel.filter(t => t[0] <= hujan7 && t[1] >= 3).pop();     // < 3 pemotretan: terlalu sedikit untuk peluang
     if (b) { out.mmSerupa = b[0]; out.nSerupa = b[1]; out.mSerupa = b[2]; out.peluang = b[2] / b[1]; }
   }
   return out;
@@ -246,12 +254,11 @@ function bbRiwayatBanding(r, hujan) {
 function bbRiwayatKalimat(b) {
   if (!b) return 'Riwayat banjir belum tersedia.';
   const wil = b.sumber === 'sekitar' ? 'kecamatan ini dan sekitarnya' : 'kecamatan ini';
-  if (!b.nBanjir) return `Sejak 2017 satelit belum pernah melihat genangan di ${wil} (${bbFmt(b.nLintasan)} kali pemotretan). Ini bukan jaminan aman.`;
-  if (b.ambang === null || b.ambang === undefined) return `Satelit melihat genangan ${bbFmt(b.nBanjir)} kali di ${wil}, tetapi data hujannya tidak tersedia.`;
-  return `Di ${wil}, genangan mulai terlihat satelit saat hujan 72 jam sekitar ${bbFmt(b.ambang)} mm atau lebih ` +
-    `(${bbFmt(b.nBanjir)} kejadian sejak 2017; terendah ${bbFmt(b.min)} mm).`;
+  if (!b.nBanjir) return `Sejak 2017 satelit belum pernah melihat genangan luar biasa di ${wil} (${bbFmt(b.nLintasan)} kali pemotretan). Ini bukan jaminan aman.`;
+  if (b.ambang === null || b.ambang === undefined) return `Satelit melihat genangan luar biasa ${bbFmt(b.nBanjir)} kali di ${wil}, tetapi data hujannya tidak tersedia.`;
+  return `Di ${wil}, genangan luar biasa mulai terlihat satelit setelah hujan 7 hari sekitar ${bbFmt(b.ambang)} mm atau lebih ` +
+    `(${bbFmt(b.nBanjir)} kejadian sejak 2017; umumnya ${bbFmt(b.median)} mm).`;
 }
-
 /* ---------- Pesan WhatsApp */
 function bbFmt(x, d) {
   if (x === null || x === undefined || !Number.isFinite(x)) return '–';
@@ -273,8 +280,9 @@ function bbPesanKecamatan(kec, hasil, ctx) {
   s.push(ctx.hujan72 === null ? 'Hujan 72 jam: tidak tersedia' : `Hujan ${ctx.modeHujan} 72 jam: ${bbFmt(ctx.hujan72, 0)} mm`);
   L.push('Pemicu: ' + s.join(' | '));
   if (ctx.riwayat && ctx.riwayat.nBanjir && ctx.riwayat.ambang !== null)
-    L.push(`Riwayat: genangan biasanya mulai pada hujan 72 jam ≥ ${bbFmt(ctx.riwayat.ambang)} mm` +
-      `${ctx.riwayat.sumber === 'sekitar' ? ' (kec. sekitar)' : ''}${ctx.riwayat.lewat ? ' — hujan saat ini SUDAH setara' : ''}`);
+    L.push(`Riwayat satelit: genangan luar biasa biasanya mulai setelah hujan 7 hari ≥ ${bbFmt(ctx.riwayat.ambang)} mm` +
+      `${ctx.riwayat.sumber === 'sekitar' ? ' (kec. sekitar)' : ''}` +
+      (ctx.riwayat.hujan7 !== null ? ` — hujan 7 hari kini ±${bbFmt(ctx.riwayat.hujan7)} mm${ctx.riwayat.lewat ? ' (SUDAH setara)' : ''}` : ''));
   if (terpicu.length) {
     const tot = terpicu.reduce((a, h) => a + (h.dampak.jiwa || 0), 0);
     const km = terpicu.reduce((a, h) => a + (h.dampak.km2 || 0), 0);
@@ -369,4 +377,4 @@ if (typeof module !== 'undefined') module.exports = { BB_CONFIG, BB_LEVEL, bbCsv
   bbRasio, bbTmaKecamatan, bbKelasHujan, bbPemicu, bbDampakDesa, bbHujan72, bbPesanKecamatan, bbNomorWa,
   bbTautanWa, bbPerluKirim, bbKesegaran, bbUmurJam, bbNum, titleCase,
   bbRingkasDesa, bbTabelZona, bbProfilDesa, bbPesanDesa, bbHujanSkenario, bbMarginHujan,
-  bbRiwayatBanding, bbRiwayatKalimat };
+  bbRiwayatBanding, bbRiwayatKalimat, bbHujan7 };
