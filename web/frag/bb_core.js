@@ -14,6 +14,7 @@ const BB_CONFIG = {
   waApi: { aktif: false, endpoint: 'wa_kirim.php' }
 };
 const BB_LEVEL = ['Normal', 'Waspada', 'Siaga', 'Awas'];
+const BB_RIW_PELUANG = 0.5;   // ⚠ riwayat bila >= 50 % pemotretan dengan hujan 7 hari setinggi ini disertai genangan luar biasa
 const BB_METODE = { h: 'HAND', g: 'GFI', s: 'HAND ∩ GFI' };
 
 function bbNorm(s) { return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
@@ -241,12 +242,15 @@ function bbRiwayatBanding(r, hujan7) {
   const st = sekitar ? r.sekitar : r;
   const out = { sumber: sekitar ? 'sekitar' : 'kecamatan', sekitar: sekitar ? r.sekitar.kecamatan : [],
     nLintasan: st.n_lintasan, nBanjir: st.n_banjir, ambang: st.hujan7_p25, min: st.hujan7_min, median: st.hujan7_median,
-    hujan7: hujan7 === undefined ? null : hujan7, lewat: null, peluang: null, nSerupa: null, mSerupa: null, mmSerupa: null };
+    hujan7: hujan7 === undefined ? null : hujan7, lewat: null, waspada: null, peluang: null, nSerupa: null, mSerupa: null, mmSerupa: null };
   const ada = hujan7 !== null && hujan7 !== undefined;
   if (ada && out.ambang !== null && out.ambang !== undefined) out.lewat = hujan7 >= out.ambang;
   if (ada && st.tabel) {
     const b = st.tabel.filter(t => t[0] <= hujan7 && t[1] >= 3).pop();     // < 3 pemotretan: terlalu sedikit untuk peluang
     if (b) { out.mmSerupa = b[0]; out.nSerupa = b[1]; out.mSerupa = b[2]; out.peluang = b[2] / b[1]; }
+    // ⚠ memakai PELUANG historis, bukan persentil 25: hujan setinggi ambang mulai sering terjadi tanpa genangan.
+    out.waspada = out.peluang !== null ? out.peluang >= BB_RIW_PELUANG
+      : (out.nBanjir === 0 || (st.tabel.length && hujan7 < st.tabel[0][0])) ? false : null;   // hujan di bawah baris terkecil: jelas tidak
   }
   return out;
 }
@@ -282,7 +286,8 @@ function bbPesanKecamatan(kec, hasil, ctx) {
   if (ctx.riwayat && ctx.riwayat.nBanjir && ctx.riwayat.ambang !== null)
     L.push(`Riwayat satelit: genangan luar biasa biasanya mulai setelah hujan 7 hari ≥ ${bbFmt(ctx.riwayat.ambang)} mm` +
       `${ctx.riwayat.sumber === 'sekitar' ? ' (kec. sekitar)' : ''}` +
-      (ctx.riwayat.hujan7 !== null ? ` — hujan 7 hari kini ±${bbFmt(ctx.riwayat.hujan7)} mm${ctx.riwayat.lewat ? ' (SUDAH setara)' : ''}` : ''));
+      (ctx.riwayat.hujan7 !== null ? ` — hujan 7 hari kini ±${bbFmt(ctx.riwayat.hujan7)} mm` +
+        (ctx.riwayat.peluang !== null ? `; dulu ${bbFmt(100 * ctx.riwayat.peluang)} % hujan setinggi ini disertai genangan${ctx.riwayat.waspada ? ' ⚠' : ''}` : '') : ''));
   if (terpicu.length) {
     const tot = terpicu.reduce((a, h) => a + (h.dampak.jiwa || 0), 0);
     const km = terpicu.reduce((a, h) => a + (h.dampak.km2 || 0), 0);
@@ -377,4 +382,4 @@ if (typeof module !== 'undefined') module.exports = { BB_CONFIG, BB_LEVEL, bbCsv
   bbRasio, bbTmaKecamatan, bbKelasHujan, bbPemicu, bbDampakDesa, bbHujan72, bbPesanKecamatan, bbNomorWa,
   bbTautanWa, bbPerluKirim, bbKesegaran, bbUmurJam, bbNum, titleCase,
   bbRingkasDesa, bbTabelZona, bbProfilDesa, bbPesanDesa, bbHujanSkenario, bbMarginHujan,
-  bbRiwayatBanding, bbRiwayatKalimat, bbHujan7 };
+  bbRiwayatBanding, bbRiwayatKalimat, bbHujan7, BB_RIW_PELUANG };

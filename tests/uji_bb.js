@@ -206,7 +206,11 @@ cek('R9 belum pernah tergenang: ambang null, lewat null', [rb.ambang, rb.lewat],
 cek('R10 kalimat menyebut bukan jaminan aman', /bukan jaminan aman/.test(C.bbRiwayatKalimat(rb)), true);
 const wa = C.bbPesanKecamatan({ kec: 'MARTAPURA', kab: 'BANJAR' }, [], { waktu: 'x', metode: 'h', hujan72: 100, modeHujan: 'prakiraan',
   pemicu: { kelas: 1 }, tma: { pos: null }, riwayat: C.bbRiwayatBanding(RK, 160) });
-cek('R11 pesan WA memuat riwayat 7 hari', /hujan 7 hari ≥ 140 mm — hujan 7 hari kini ±160 mm \(SUDAH setara\)/.test(wa.teks), true);
+cek('R11 pesan WA memuat riwayat + peluang', /hujan 7 hari ≥ 140 mm — hujan 7 hari kini ±160 mm; dulu 60 % hujan setinggi ini disertai genangan ⚠/.test(wa.teks), true);
+cek('R15 ⚠ dari peluang >= 50 %, bukan persentil 25', [C.bbRiwayatBanding(RK, 160).waspada, C.bbRiwayatBanding(RK, 110).waspada, C.bbRiwayatBanding(RK, 110).lewat], [true, false, false]);
+cek('R16 di atas persentil 25 tapi peluang < 50 % -> tanpa ⚠', [C.bbRiwayatBanding(RK, 145).lewat, C.bbRiwayatBanding(RK, 145).peluang, C.bbRiwayatBanding(RK, 145).waspada], [true, 1/3, false]);
+cek('R17 hujan tak diketahui -> waspada null', C.bbRiwayatBanding(RK, null).waspada, null);
+cek('R18 hujan di bawah baris terkecil -> waspada false', C.bbRiwayatBanding(RK, 20).waspada, false);
 cek('R12 hujan 7 hari = teramati 72 j + prakiraan 72 j', C.bbHujan7(200, 60.2, 99.9, 'prakiraan'), 160.1);
 cek('R13 mode teramati memakai IMERG 7 hari', C.bbHujan7(200, 60, 99, 'teramati'), 200);
 cek('R14 IMERG kosong -> null, bukan prakiraan saja', [C.bbHujan7(null, null, 99, 'seragam'), C.bbHujan7(null, 10, null, 'prakiraan')], [null, null]);

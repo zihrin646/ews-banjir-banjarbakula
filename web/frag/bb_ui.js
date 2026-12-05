@@ -262,21 +262,21 @@
     if (!b.nBanjir) return '<br><span class="note" title="Satelit belum pernah melihat genangan luar biasa di sini sejak 2017">riwayat: –</span>';
     if (b.ambang === null) return '';
     const t = bbRiwayatKalimat(b) + (b.hujan7 !== null ? ` Hujan 7 hari ${labelH7()}: ${bbFmt(b.hujan7)} mm.` : '');
-    return `<br><span class="note ${b.lewat ? 'riw-lewat' : ''}" title="${t}">${b.lewat ? '⚠ ' : ''}riwayat ≥${bbFmt(b.ambang)}/7h${b.sumber === 'sekitar' ? '*' : ''}</span>`;
+    const pel = b.peluang !== null ? ` · peluang ${bbFmt(100 * b.peluang)} %` : '';
+    return `<br><span class="note ${b.waspada ? 'riw-lewat' : ''}" title="${t}${b.peluang !== null ? ` Dulu ${bbFmt(b.mSerupa)} dari ${bbFmt(b.nSerupa)} kali hujan 7 hari ≥ ${bbFmt(b.mmSerupa)} mm disertai genangan luar biasa.` : ''}">${b.waspada ? '⚠ ' : ''}riwayat${pel || ' ≥' + bbFmt(b.ambang) + '/7h'}${b.sumber === 'sekitar' ? '*' : ''}</span>`;
   }
   function kalimatKini(b) {
     if (!b || b.ambang === null) return '';
     if (b.hujan7 === null) return `<p class="note">Hujan 7 hari saat ini tidak diketahui (data IMERG atau prakiraan belum ada).</p>`;
-    return `<div class="${b.lewat ? 'warn' : 'note'}" style="font-size:12.5px">Hujan 7 hari ${labelH7()}: <b>${bbFmt(b.hujan7)} mm</b> — ` +
-      (b.lewat ? '<b class="riw-lewat">sudah setara dengan hujan saat genangan luar biasa dulu mulai terlihat.</b>'
-        : `masih ${bbFmt(b.ambang - b.hujan7)} mm di bawahnya.`) + '</div>';
+    const pel = b.peluang === null ? (b.hujan7 < (b.ambang || 0) ? `masih ${bbFmt(b.ambang - b.hujan7)} mm di bawah hujan saat genangan biasanya mulai.` : 'data hujan setinggi ini terlalu sedikit untuk menghitung peluang.')
+      : `dulu <b>${bbFmt(b.mSerupa)} dari ${bbFmt(b.nSerupa)}</b> kali hujan 7 hari ≥ ${bbFmt(b.mmSerupa)} mm disertai genangan luar biasa (<b>${bbFmt(100 * b.peluang)} %</b>).`;
+    return `<div class="${b.waspada ? 'warn' : 'note'}" style="font-size:12.5px">${b.waspada ? '⚠ ' : ''}Hujan 7 hari ${labelH7()}: <b>${bbFmt(b.hujan7)} mm</b> — ${pel}` +
+      (b.waspada ? ' <b class="riw-lewat">Peluang genangan ≥ 50 %.</b>' : '') + '</div>';
   }
   function riwDesaHtml(h) {
     const b = h.riw;
     if (!S.riwBanjir) return '<p class="note">Belum tersedia — dihitung server saat workflow dijalankan dengan mode <b>semua</b>.</p>';
     let s = `<p style="font-size:12.5px;margin:4px 0">${bbRiwayatKalimat(b)}</p>` + kalimatKini(b);
-    if (b && b.peluang !== null)
-      s += `<p class="note">Dari ${bbFmt(b.nSerupa)} kali hujan 7 hari ≥ ${bbFmt(b.mmSerupa)} mm, satelit melihat genangan luar biasa ${bbFmt(b.mSerupa)} kali (${bbFmt(100 * b.peluang)} %).</p>`;
     return s + '<p class="note">Rincian kejadian di tab <b>Riwayat Banjir</b>.</p>';
   }
   function gambarBanjir() {
@@ -315,13 +315,14 @@
     const rows = S.hasil.map(x => ({ x, r: R.kecamatan[kunciKec(x.kec)] })).filter(o => o.r)
       .sort((a, c) => (c.r.n_banjir - a.r.n_banjir) || a.x.kec.kec.localeCompare(c.x.kec.kec));
     el.innerHTML = `<p class="note">Klik kecamatan untuk melihat daftar kejadian dan peluangnya. Periode ${(R.periode || []).join(' s.d. ')} · diperbarui ${new Date(R.generated).toLocaleDateString('id-ID')}.
-      Hujan 7 hari kini = ${labelH7()}.</p>
-      <table><thead><tr><th>Kecamatan</th><th class="n">Genangan luar biasa</th><th class="n">Hujan 7 hari saat mulai</th><th class="n">Hujan 7 hari kini</th></tr></thead><tbody>` +
+      Hujan 7 hari kini = ${labelH7()}. ⚠ = dulu ≥ 50 % hujan setinggi ini disertai genangan luar biasa.</p>
+      <table><thead><tr><th>Kecamatan</th><th class="n">Genangan luar biasa</th><th class="n">Hujan 7 hari saat mulai</th><th class="n">Hujan 7 hari kini</th><th class="n" title="Dulu, berapa persen hujan 7 hari setinggi ini disertai genangan luar biasa">Peluang</th></tr></thead><tbody>` +
       rows.map(({ x, r }) => { const b = x.riw;
         return `<tr data-rk="${kunciKec(x.kec)}" style="cursor:pointer"><td>${titleCase(x.kec.kec)}<br><span class="note">${titleCase(x.kec.kab)}</span></td>
           <td class="n">${r.n_banjir} <span class="note">/ ${r.n_lintasan}</span></td>
           <td class="n">${b.ambang === null ? '–' : '≥ ' + bbFmt(b.ambang) + ' mm' + (b.sumber === 'sekitar' ? '*' : '')}</td>
-          <td class="n ${b.lewat ? 'riw-lewat' : ''}">${b.hujan7 === null ? '–' : bbFmt(b.hujan7) + (b.lewat ? ' ⚠' : '')}</td></tr>`; }).join('') +
+          <td class="n">${b.hujan7 === null ? '–' : bbFmt(b.hujan7)}</td>
+          <td class="n ${b.waspada ? 'riw-lewat' : ''}">${b.peluang === null ? '–' : bbFmt(100 * b.peluang) + ' %' + (b.waspada ? ' ⚠' : '')}</td></tr>`; }).join('') +
       `</tbody></table>${catatan}`;
     el.querySelectorAll('tr[data-rk]').forEach(tr => tr.onclick = () => pilihKec(tr.dataset.rk));
   }
