@@ -1,4 +1,3 @@
-
 name: EWS Banjir Banjarbakula
 
 on:
@@ -63,10 +62,64 @@ jobs:
         env:
           EE_KEY_JSON: ${{ secrets.EE_KEY_JSON }}
         run: |
-          printf '%s' "$EE_KEY_JSON" > "$RUNNER_TEMP/ee-key.json"
-          SA=$(python -c "import json,sys;print(json.load(open(sys.argv[1]))['client_email'])" "$RUNNER_TEMP/ee-key.json")
-          echo "EE_KEY_FILE=$RUNNER_TEMP/ee-key.json" >> "$GITHUB_ENV"
-          echo "EE_SERVICE_ACCOUNT=$SA" >> "$GITHUB_ENV"
+          python - <<'PY'
+          import base64
+          import json
+          import os
+          import sys
+
+          PANDUAN = ("Buka Settings > Secrets and variables > Actions > tab 'Secrets' > "
+                     "'Repository secrets' (BUKAN tab Variables, BUKAN Environment secrets), "
+                     "nama persis EE_KEY_JSON, isi = SELURUH isi berkas kunci .json "
+                     "dari tanda { pertama sampai } terakhir.")
+
+
+          def gagal(pesan):
+              print(f"::error title=Kunci Earth Engine::{pesan} {PANDUAN}")
+              sys.exit(1)
+
+
+          def urai(teks):
+              s = teks.strip().lstrip("﻿").strip()
+              try:
+                  return json.loads(s)
+              except json.JSONDecodeError:
+                  pass
+              try:
+                  return json.loads(base64.b64decode(s, validate=False).decode("utf-8-sig"))
+              except Exception:
+                  return None
+
+
+          def main():
+              mentah = os.environ.get("EE_KEY_JSON", "")
+              if not mentah.strip():
+                  gagal("Secret EE_KEY_JSON kosong atau tidak ditemukan di repo ini.")
+              data = urai(mentah)
+              if not isinstance(data, dict):
+                  awal = mentah.strip().lstrip("﻿")[:1]
+                  gagal(f"Isi EE_KEY_JSON bukan JSON yang sah (panjang {len(mentah.strip())} karakter, "
+                        f"diawali tanda kurung kurawal: {'ya' if awal == '{' else 'tidak'}).")
+              kurang = [k for k in ("type", "client_email", "private_key") if not data.get(k)]
+              if kurang or data.get("type") != "service_account":
+                  gagal("JSON terbaca, tetapi bukan kunci service account Google "
+                        f"(kolom kurang/salah: {', '.join(kurang) or 'type'}).")
+              tmp = os.environ.get("RUNNER_TEMP", ".")
+              berkas = os.path.join(tmp, "ee-key.json")
+              with open(berkas, "w", encoding="utf-8") as f:
+                  json.dump(data, f)
+              genv = os.environ.get("GITHUB_ENV")
+              baris = f"EE_KEY_FILE={berkas}\nEE_SERVICE_ACCOUNT={data['client_email']}\n"
+              if genv:
+                  with open(genv, "a", encoding="utf-8") as f:
+                      f.write(baris)
+              print(f"Kunci terpasang untuk service account {data['client_email']} "
+                    f"(project kunci: {data.get('project_id', '?')}).")
+
+
+          if __name__ == "__main__":
+              main()
+          PY
 
       - name: Hitung (${{ env.MODE }})
         working-directory: backend
@@ -91,3 +144,4 @@ jobs:
           publish_branch: gh-pages
           force_orphan: true
           commit_message: "EWS Banjir ${{ env.MODE }} · ${{ github.run_id }}"
+          
