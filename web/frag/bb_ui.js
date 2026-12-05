@@ -21,8 +21,18 @@
 
   /* ---------------- PETA */
   const peta = L.map('bbMap', { preferCanvas: true });
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom: 18,
-    attribution: '&copy; OpenStreetMap &copy; CARTO | Batas desa Kemendagri 2020 | Zona MERIT Hydro/JRC' }).addTo(peta);
+  /* Peta dasar tanpa kunci API (CARTO kini menampilkan "API KEY REQUIRED" di domain publik). */
+  const SUMBER = ' | Batas desa Kemendagri 2020 | Zona MERIT Hydro/JRC';
+  const dasar = {
+    'Abu-abu (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 16, attribution: 'Tiles &copy; Esri' + SUMBER }),
+    'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 19, attribution: '&copy; OpenStreetMap' + SUMBER }),
+    'Citra satelit (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 18, attribution: 'Tiles &copy; Esri, Maxar' + SUMBER })
+  };
+  dasar['Abu-abu (Esri)'].addTo(peta);
+  L.control.layers(dasar, null, { position: 'topright', collapsed: true }).addTo(peta);
   const lapDesa = L.geoJSON(BB_DESA, { style: () => ({ weight: 0.4, color: '#fff', fillColor: NA, fillOpacity: 0.7 }),
     onEachFeature: (f, l) => l.on('click', () => bukaDesa(f.properties.kode)) }).addTo(peta);
   L.geoJSON(BB_KEC_GARIS, { style: { color: '#555', weight: 0.9, fill: false }, interactive: false }).addTo(peta);
