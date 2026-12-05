@@ -41,13 +41,21 @@ def bangun(ee, cfg, now_ms=None):
     slope = ee.Terrain.slope(ee.Image("USGS/SRTMGL1_003"))
     hand = ee.Image("MERIT/Hydro/v1_0_1").select("hnd")
 
-    def dummy(nama, tipe="double"):
+    def dummy(nama, tipe="float"):
         return getattr(ee.Image(0), tipe)().rename(nama).selfMask()
+
+    def lengkapi(f, nama):
+        """Gabung koleksi + citra kosong bertopeng, semua dipaksa Float.
+
+        EE menolak merge koleksi dengan tipe pita berbeda (mis. mask() = Float<0,1>
+        vs Float, atau double vs float) -> cast seragam sebelum digabung.
+        """
+        return ee.ImageCollection(f.map(lambda i: ee.Image(i).toFloat())
+                                  .merge(ee.ImageCollection([dummy(nama)])))
 
     def rain_accum(a, b):
         f = imerg.filterDate(a, b).select("precipitation")
-        return ee.ImageCollection(f.merge(ee.ImageCollection([dummy("precipitation")]))) \
-            .sum().multiply(0.5)
+        return lengkapi(f, "precipitation").sum().multiply(0.5)
 
     def api_image():
         def hari(n):
@@ -58,7 +66,7 @@ def bangun(ee, cfg, now_ms=None):
 
     def soil_image():
         f = smap.filterDate(now.advance(-5, "day"), now).select("sm_surface")
-        return ee.ImageCollection(f.merge(ee.ImageCollection([dummy("sm_surface")]))).mean()
+        return lengkapi(f, "sm_surface").mean()
 
     latest_run = gfs.filterDate(now.advance(-30, "hour"), now).aggregate_max("creation_time")
 
@@ -68,7 +76,7 @@ def bangun(ee, cfg, now_ms=None):
             .filter(ee.Filter.gt("forecast_hours", 0))
         enam = run.filter(ee.Filter.inList("forecast_hours", ee.List.sequence(6, Hj["gfs_jam"], 6)))
         f = enam.select("total_precipitation_surface")
-        return ee.ImageCollection(f.merge(ee.ImageCollection([dummy("total_precipitation_surface")]))).sum()
+        return lengkapi(f, "total_precipitation_surface").sum()
 
     hujan = ee.Image.cat([
         rain_accum(H24, now).rename("rain24_mm"),
@@ -116,9 +124,8 @@ def bangun(ee, cfg, now_ms=None):
     banjir = banjir.updateMask(banjir.connectedPixelCount(S["conn_min"] + 17, True).gte(S["conn_min"]))
     # Jejak lintasan berpasangan: piksel yang benar-benar teramati 12 hari terakhir.
     jejak = after.filter(ee.Filter.inList("relativeOrbitNumber_start", orbits_ok)) \
-        .map(lambda i: i.mask().rename("obs"))
-    teramati = ee.ImageCollection(jejak.merge(ee.ImageCollection([dummy("obs")]))) \
-        .max().unmask(0).gt(0)
+        .map(lambda i: ee.Image(i).select(0).mask().rename("obs"))
+    teramati = lengkapi(jejak, "obs").max().unmask(0).gt(0)
     km2 = ee.Image.pixelArea().divide(1e6)
     luas = ee.Image.cat([
         banjir.unmask(0).multiply(km2).rename("s1_km2"),

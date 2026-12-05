@@ -58,9 +58,12 @@ def bangun(ee, cfg):
 
         def persentil(z):
             p = ee.Number(100).subtract(ee.Number(luas.get(z)).divide(dom).multiply(100)).max(0).min(100)
-            return ee.Number(gfi.updateMask(domain).reduceRegion(
-                reducer=ee.Reducer.percentile([p]).setOutputs(["g"]),
-                geometry=geom, scale=skala, maxPixels=int(1e10), tileScale=4).get("g"))
+            # Reduser satu-keluaran pada citra satu-pita: kunci hasil = nama pita ("gfi"),
+            # bukan nama keluaran -> ambil nilai pertama, apa pun kuncinya.
+            hasil = gfi.updateMask(domain).reduceRegion(
+                reducer=ee.Reducer.percentile([p]),
+                geometry=geom, scale=skala, maxPixels=int(1e10), tileScale=4)
+            return ee.Number(ee.Dictionary(hasil).values().get(0))
         ambang = ee.List([persentil("z1"), persentil("z2"), persentil("z3")])
         status = "padanan_luas_HAND"
 
