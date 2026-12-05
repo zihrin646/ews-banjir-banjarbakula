@@ -181,5 +181,32 @@ const dg = C.bbDampakDesa({ pend: 100 }, { gfi_status: 'belum_dihitung', km2_h1:
 cek('J11 GFI belum dihitung ditandai', [dg.status, dg.bendera], ['terpicu, GFI belum dihitung', ['GFI belum dihitung']]);
 cek('J12 HAND tetap jalan', C.bbDampakDesa({ pend: 100 }, { gfi_status: 'belum_dihitung', km2_h1: '1', pop_h1: '1', pop_ghsl: '4' }, C.bbPemicu(1, 0), 'h').jiwa, 25);
 
+
+// R. Riwayat banjir vs hujan
+const RK = { n_lintasan: 120, n_banjir: 6, hujan72_p25: 140, hujan72_min: 95, hujan72_median: 180, sumber: 'kecamatan',
+  tabel: [[25, 60, 2], [50, 30, 3], [100, 12, 4], [150, 5, 3], [200, 2, 2]] };
+let rb = C.bbRiwayatBanding(RK, 160);
+cek('R1 hujan di atas ambang riwayat', [rb.lewat, rb.ambang, rb.sumber], [true, 140, 'kecamatan']);
+cek('R2 peluang dari baris >=150 (5 lintasan)', [rb.mmSerupa, rb.nSerupa, rb.mSerupa, rb.peluang], [150, 5, 3, 0.6]);
+rb = C.bbRiwayatBanding(RK, 210);
+cek('R3 baris >=200 hanya 2 lintasan -> pakai >=150', rb.mmSerupa, 150);
+rb = C.bbRiwayatBanding(RK, 20);
+cek('R4 hujan kecil: di bawah ambang, tanpa peluang', [rb.lewat, rb.peluang], [false, null]);
+rb = C.bbRiwayatBanding(RK, null);
+cek('R5 hujan tak diketahui -> lewat null (bukan false)', [rb.lewat, rb.peluang], [null, null]);
+cek('R6 tanpa data riwayat -> null', C.bbRiwayatBanding(undefined, 100), null);
+const RS = { n_lintasan: 80, n_banjir: 1, hujan72_p25: null, hujan72_min: 150, hujan72_median: 150, sumber: 'sekitar', tabel: [],
+  sekitar: { kecamatan: ['MARTAPURA', 'ASTAMBUL'], n_lintasan: 300, n_banjir: 9, hujan72_p25: 120, hujan72_min: 80, hujan72_median: 170, tabel: [[100, 20, 6]] } };
+rb = C.bbRiwayatBanding(RS, 130);
+cek('R7 memakai kecamatan sekitar', [rb.sumber, rb.ambang, rb.nBanjir, rb.lewat, rb.sekitar], ['sekitar', 120, 9, true, ['MARTAPURA', 'ASTAMBUL']]);
+cek('R8 kalimat sekitar', /kecamatan ini dan sekitarnya/.test(C.bbRiwayatKalimat(rb)), true);
+const R0 = { n_lintasan: 150, n_banjir: 0, hujan72_p25: null, hujan72_min: null, hujan72_median: null, sumber: 'kecamatan', tabel: [[25, 50, 0]] };
+rb = C.bbRiwayatBanding(R0, 300);
+cek('R9 belum pernah tergenang: ambang null, lewat null', [rb.ambang, rb.lewat], [null, null]);
+cek('R10 kalimat menyebut bukan jaminan aman', /bukan jaminan aman/.test(C.bbRiwayatKalimat(rb)), true);
+const wa = C.bbPesanKecamatan({ kec: 'MARTAPURA', kab: 'BANJAR' }, [], { waktu: 'x', metode: 'h', hujan72: 160, modeHujan: 'prakiraan',
+  pemicu: { kelas: 1 }, tma: { pos: null }, riwayat: C.bbRiwayatBanding(RK, 160) });
+cek('R11 pesan WA memuat riwayat', /Riwayat: genangan biasanya mulai pada hujan 72 jam ≥ 140 mm — hujan saat ini SUDAH setara/.test(wa.teks), true);
+
 console.log(`\n${lulus} lulus, ${gagal} gagal`);
 process.exit(gagal ? 1 : 0);

@@ -7,7 +7,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     pg = b.new_page(viewport={'width': 1500, 'height': 950}); galat = []
     pg.on('pageerror', lambda e: galat.append(str(e)))
-    pg.route(re.compile(r'basemaps\.cartocdn\.com'), lambda r: r.abort())
+    pg.route(re.compile(r'(basemaps\.cartocdn\.com|arcgisonline\.com|openstreetmap\.org)'), lambda r: r.abort())
     pg.route(re.compile(r'api\.open-meteo\.com'), lambda r: r.abort())     # Open-Meteo gagal -> cadangan GFS server
     pg.goto('http://127.0.0.1:8766/index.html'); pg.wait_for_timeout(3000)
     bad = pg.inner_text('#bbBadges')

@@ -9,11 +9,13 @@ GitHub Actions dan menulis hasilnya sebagai berkas statis untuk GitHub Pages
     harian    TMA + hujan IMERG/GFS/API/SMAP per kecamatan + genangan Sentinel-1 per desa
     zona      zona HAND/GFI per desa (sekali, atau bila parameter config/ berubah)
     validasi  kalibrasi HAND/GFI/gabungan terhadap banjir Jan 2021 (sekali)
-    semua     harian + zona + validasi
+    riwayat   riwayat genangan Sentinel-1 2017–kini vs hujan IMERG per kecamatan (bertambah)
+    semua     harian + zona + validasi + riwayat
 
 Keluaran (OUT_DIR, default ../site):
   api/tma.json · api/dinamis.json · api/zona_desa.csv · api/zona_meta.json
-  api/validasi/*.csv + putusan_*.txt · api/validasi.json · status.json · health
+  api/validasi/*.csv + putusan_*.txt · api/validasi.json
+  api/riwayat/baris.csv + bulan.txt + lahan.csv · api/riwayat.json · status.json · health
 
 Langkah yang gagal TIDAK menimpa berkas lama: halaman tetap menampilkan data
 sah terakhir, dan umurnya terlihat dari 'generated'.
@@ -29,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 OUT = os.path.abspath(os.environ.get("OUT_DIR", os.path.join(HERE, "..", "site")))
 MODE = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("MODE", "harian")).strip().lower()
-BUTUH_EE = {"harian", "zona", "validasi", "semua"}
+BUTUH_EE = {"harian", "zona", "validasi", "riwayat", "semua"}
 
 STATUS = {"mode": MODE, "mulai": dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat() + "Z", "langkah": []}
 
@@ -92,6 +94,15 @@ def main():
             r["generated"] = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).strftime("%Y-%m-%dT%H:%M:%SZ")
             tulis("api/validasi.json", r)
         langkah("api/validasi.json", _val)
+
+    if MODE in ("riwayat", "semua"):
+        import riwayat
+
+        def _riw():
+            r = riwayat.hitung(ee, cfg, os.path.join(OUT, "api", "riwayat"),
+                               cetak=lambda *a: print(*a, flush=True))
+            tulis("api/riwayat.json", r)
+        langkah("api/riwayat.json", _riw)
 
     tulis("health", {"ok": True, "ee": ee is not None, "mode": MODE,
                      "generated": dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat() + "Z"})

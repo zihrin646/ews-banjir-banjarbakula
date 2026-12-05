@@ -1,0 +1,333 @@
+# -*- coding: utf-8 -*-
+"""
+riwayat.py — riwayat genangan Sentinel-1 (2017–kini) vs curah hujan IMERG per kecamatan.
+
+Untuk setiap lintasan Sentinel-1 di atas Banjarbakula:
+  · genangan  = VH turun > drop_db dari acuan musim kering ORBIT YANG SAMA dan VH < abs_db,
+                hanya di lahan landai (lereng < 5°), HAND < hand_max, bukan air permanen
+  · teramati  = piksel lahan itu yang benar-benar tercakup lintasan
+  · hujan     = akumulasi IMERG 72 jam dan 7 hari SEBELUM lintasan (rata-rata kecamatan)
+Satu baris per (kecamatan, lintasan). Dihitung per BULAN dan disimpan bertambah
+(api/riwayat/baris.csv), jadi run berikutnya hanya menghitung bulan yang belum ada
+plus dua bulan terakhir — hemat kuota Earth Engine dan bisa dilanjutkan bila terpotong.
+
+Ringkasan (api/riwayat.json) per kecamatan: jumlah lintasan, jumlah kali tergenang,
+hujan 72 jam saat genangan mulai terlihat (persentil 25 / terendah / median),
+dan peluang empiris "dari N lintasan dengan hujan ≥ X mm, M disertai genangan".
+Kecamatan dengan < min_kejadian genangan memakai gabungan kecamatan sekitar (≤ tetangga_km).
+
+Batasan (ditulis juga di halaman): satelit lewat tiap 6–12 hari, jadi banjir singkat
+bisa terlewat; SAR lemah di permukiman padat (Banjarmasin) dan di bawah kanopi;
+hujan yang dipakai hanya hujan DI kecamatan itu, padahal banjir sungai bisa dipicu hujan hulu.
+"""
+import csv
+import datetime as dt
+import io
+import math
+import os
+import time
+
+from ee_umum import fc_dari_geojson, muat_geojson
+
+KOLOM = ["k", "t", "o", "b_km2", "a_km2", "r72", "r7d"]
+
+
+# ============================================================ Earth Engine
+def _siapkan(ee, cfg):
+    R, S = cfg["riwayat"], cfg["sar"]
+    gj = muat_geojson("kecamatan_ee.geojson")
+    for f in gj["features"]:
+        f["properties"]["k"] = f["properties"]["kab"] + "|" + f["properties"]["kec"]
+    kec = fc_dari_geojson(ee, gj, ["k"])
+    aoi = kec.geometry().bounds().buffer(5000)
+    merit = ee.Image("MERIT/Hydro/v1_0_1")
+    lereng = ee.Terrain.slope(merit.select("elv"))
+    gsw = ee.Image("JRC/GSW1_4/GlobalSurfaceWater").select("occurrence").unmask(0)
+    domain = lereng.lt(S["slope_max"]).And(merit.select("hnd").lt(S["hand_max"])).And(gsw.lt(S["gsw_perm"]))
+    s1 = ee.ImageCollection("COPERNICUS/S1_GRD").filterBounds(aoi) \
+        .filter(ee.Filter.eq("instrumentMode", "IW")) \
+        .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH")).select("VH")
+    return {"kec": kec, "aoi": aoi, "domain": domain, "s1": s1, "R": R, "S": S}
+
+
+def acuan_orbit(ee, g):
+    """Acuan musim kering per orbit relatif: median VH bulan kering, tahun acuan."""
+    R = g["R"]
+    kering = g["s1"].filter(ee.Filter.calendarRange(R["bulan_kering"][0], R["bulan_kering"][1], "month")) \
+        .filterDate("%d-01-01" % R["tahun_acuan"][0], "%d-01-01" % (R["tahun_acuan"][1] + 1))
+    orbits = kering.aggregate_array("relativeOrbitNumber_start").distinct()
+    jumlah = ee.Dictionary.fromLists(orbits.map(lambda o: ee.Number(o).format("%d")),
+                                     orbits.map(lambda o: kering.filter(ee.Filter.eq("relativeOrbitNumber_start", o)).size()))
+    jumlah = jumlah.getInfo()
+    sah = sorted(int(o) for o, n in jumlah.items() if n >= R["min_citra_acuan"])
+    acuan = ee.Dictionary({str(o): kering.filter(ee.Filter.eq("relativeOrbitNumber_start", o)).median()
+                           .focalMean(50, "circle", "meters") for o in sah})
+    return sah, acuan
+
+
+def luas_lahan(ee, g):
+    """Luas lahan landai (domain) per kecamatan, km²."""
+    fc = g["domain"].selfMask().multiply(ee.Image.pixelArea()).divide(1e6).rename("d") \
+        .reduceRegions(collection=g["kec"], reducer=ee.Reducer.sum(), scale=g["R"]["skala_m"], tileScale=4)
+    keluar = {}
+    for f in fc.getInfo()["features"]:
+        p = f["properties"]
+        keluar[p["k"]] = p.get("sum", p.get("d"))      # nama properti hasil: 'sum' (satu pita, satu keluaran)
+    return keluar
+
+
+def bangun_bulan(ee, g, orbit_sah, acuan, awal, akhir):
+    """FeatureCollection tanpa geometri: satu fitur per (kecamatan, lintasan) dalam [awal, akhir)."""
+    R, S = g["R"], g["S"]
+    imerg = ee.ImageCollection("NASA/GPM_L3/IMERG_V07").select("precipitation")
+    kosong = ee.Image(0).float().rename("precipitation").selfMask()
+    km2 = ee.Image.pixelArea().divide(1e6)
+
+    def kunci(i):
+        return i.set("kunci", ee.Date(i.get("system:time_start")).format("YYYY-MM-dd")
+                     .cat("_").cat(ee.Number(i.get("relativeOrbitNumber_start")).format("%d")))
+
+    koleksi = g["s1"].filterDate(awal, akhir) \
+        .filter(ee.Filter.inList("relativeOrbitNumber_start", orbit_sah)).map(kunci)
+    daftar = koleksi.aggregate_array("kunci").distinct()
+
+    def hujan(t, jam):
+        f = imerg.filterDate(t.advance(-jam, "hour"), t).map(lambda i: ee.Image(i).toFloat())
+        return ee.ImageCollection(f.merge(ee.ImageCollection([kosong]))).sum().multiply(0.5)
+
+    def per_lintasan(k):
+        c = koleksi.filter(ee.Filter.eq("kunci", k))
+        orb = ee.Number(c.first().get("relativeOrbitNumber_start"))
+        t = ee.Date(c.aggregate_min("system:time_start"))
+        vh = c.mosaic().focalMean(50, "circle", "meters")
+        ref = ee.Image(acuan.get(orb.format("%d")))
+        amati = vh.mask().And(ref.mask()).And(g["domain"]).unmask(0).gt(0)
+        banjir = vh.subtract(ref).lt(-S["drop_db"]).And(vh.lt(S["abs_db"])).And(amati)
+        banjir = banjir.updateMask(banjir.connectedPixelCount(S["conn_min"] + 17, True).gte(S["conn_min"])).unmask(0)
+        r72, r7 = hujan(t, 72), hujan(t, 168)
+        sah72, sah7 = r72.mask().gt(0).unmask(0), r7.mask().gt(0).unmask(0)
+        citra = ee.Image.cat([
+            banjir.multiply(km2).rename("b"), amati.multiply(km2).rename("a"),
+            r72.unmask(0).multiply(km2).multiply(sah72).rename("r72v"), km2.multiply(sah72).rename("l72"),
+            r7.unmask(0).multiply(km2).multiply(sah7).rename("r7v"), km2.multiply(sah7).rename("l7"),
+        ])
+        tgl = t.format("YYYY-MM-dd")
+        return citra.reduceRegions(collection=g["kec"], reducer=ee.Reducer.sum(), scale=R["skala_m"], tileScale=4) \
+            .map(lambda f: ee.Feature(None, f.toDictionary(["k", "b", "a", "r72v", "l72", "r7v", "l7"]))
+                 .set({"t": tgl, "o": orb}))
+
+    return ee.FeatureCollection(daftar.map(per_lintasan)).flatten()
+
+
+def baris_dari_info(info):
+    """Hasil getInfo -> baris CSV (dict). Hujan null bila tak ada piksel IMERG sah."""
+    keluar = []
+    for f in info.get("features", []):
+        p = f["properties"]
+
+        def rata(v, l):
+            v, l = p.get(v), p.get(l)
+            return round(v / l, 1) if (v is not None and l) else None
+        keluar.append({"k": p["k"], "t": p["t"], "o": int(p["o"]),
+                       "b_km2": round(p.get("b") or 0.0, 3), "a_km2": round(p.get("a") or 0.0, 3),
+                       "r72": rata("r72v", "l72"), "r7d": rata("r7v", "l7")})
+    return keluar
+
+
+# ============================================================ penyimpanan bertambah
+def baca_csv(teks):
+    out = []
+    for r in csv.DictReader(io.StringIO(teks)):
+        def f(x):
+            return None if x in ("", None) else float(x)
+        out.append({"k": r["k"], "t": r["t"], "o": int(r["o"]), "b_km2": f(r["b_km2"]), "a_km2": f(r["a_km2"]),
+                    "r72": f(r["r72"]), "r7d": f(r["r7d"])})
+    return out
+
+
+def tulis_csv(baris):
+    s = io.StringIO()
+    w = csv.DictWriter(s, fieldnames=KOLOM, lineterminator="\n")
+    w.writeheader()
+    for r in sorted(baris, key=lambda r: (r["t"], r["k"], r["o"])):
+        w.writerow({k: ("" if r[k] is None else r[k]) for k in KOLOM})
+    return s.getvalue()
+
+
+def daftar_bulan(mulai, sampai):
+    """['2017-01', ...] sampai bulan berjalan (termasuk)."""
+    y, m = int(mulai[:4]), int(mulai[5:7])
+    keluar = []
+    while (y, m) <= (sampai.year, sampai.month):
+        keluar.append("%04d-%02d" % (y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return keluar
+
+
+def bulan_perlu(semua_bulan, selesai, ulang_terakhir=2):
+    """Bulan yang belum dihitung + n bulan terakhir (data hujan/S1 terlambat masuk)."""
+    akhir = set(semua_bulan[-ulang_terakhir:]) if ulang_terakhir else set()
+    return [b for b in semua_bulan if b not in selesai or b in akhir]
+
+
+def _batas_bulan(b):
+    y, m = int(b[:4]), int(b[5:7])
+    y2, m2 = (y + 1, 1) if m == 12 else (y, m + 1)
+    return "%04d-%02d-01" % (y, m), "%04d-%02d-01" % (y2, m2)
+
+
+def perbarui(ee, cfg, folder, sekarang=None, cetak=print):
+    """Hitung bulan yang perlu, gabungkan dengan baris lama, tulis baris.csv + bulan.txt."""
+    R = cfg["riwayat"]
+    sekarang = sekarang or dt.datetime.now(dt.timezone.utc)
+    os.makedirs(folder, exist_ok=True)
+    p_baris, p_bulan = os.path.join(folder, "baris.csv"), os.path.join(folder, "bulan.txt")
+    lama = baca_csv(open(p_baris, encoding="utf-8").read()) if os.path.exists(p_baris) else []
+    selesai = set(open(p_bulan, encoding="utf-8").read().split()) if os.path.exists(p_bulan) else set()
+    semua = daftar_bulan(R["mulai"], sekarang)
+    perlu = bulan_perlu(semua, selesai)
+    cetak("riwayat: %d bulan tersimpan, %d perlu dihitung" % (len(selesai), len(perlu)))
+    if not perlu:
+        return lama, selesai, []
+    g = _siapkan(ee, cfg)
+    orbit_sah, acuan = acuan_orbit(ee, g)
+    cetak("riwayat: orbit acuan", orbit_sah)
+    t0, gagal = time.time(), []
+    per_bulan = {}
+    for r in lama:
+        per_bulan.setdefault(r["t"][:7], []).append(r)
+
+    def simpan():
+        semua_baris = [r for b in sorted(per_bulan) for r in per_bulan[b]]
+        with open(p_baris + ".tmp", "w", encoding="utf-8") as f:
+            f.write(tulis_csv(semua_baris))
+        os.replace(p_baris + ".tmp", p_baris)
+        with open(p_bulan, "w", encoding="utf-8") as f:
+            f.write("\n".join(sorted(selesai)) + "\n")
+
+    for i, b in enumerate(perlu):
+        if (time.time() - t0) / 60 > R["anggaran_menit"]:
+            cetak("riwayat: anggaran waktu habis; %d bulan dilanjutkan pada run berikutnya" % (len(perlu) - i))
+            break
+        awal, akhir = _batas_bulan(b)
+        try:
+            info = bangun_bulan(ee, g, orbit_sah, acuan, awal, akhir).getInfo()
+            per_bulan[b] = baris_dari_info(info)
+            selesai.add(b)
+            cetak("riwayat: %s · %d baris (%.0f s)" % (b, len(per_bulan[b]), time.time() - t0))
+        except Exception as e:     # satu bulan gagal (mis. batas waktu) tidak menghentikan yang lain
+            gagal.append(b)
+            cetak("riwayat: %s GAGAL: %s" % (b, str(e)[:200]))
+        if i % 6 == 5:
+            simpan()
+    simpan()
+    return [r for b in sorted(per_bulan) for r in per_bulan[b]], selesai, gagal
+
+
+# ============================================================ ringkasan (murni Python, diuji tanpa EE)
+def _persentil(xs, q):
+    xs = sorted(xs)
+    if not xs:
+        return None
+    pos = (len(xs) - 1) * q
+    lo, hi = int(math.floor(pos)), int(math.ceil(pos))
+    return round(xs[lo] + (xs[hi] - xs[lo]) * (pos - lo), 1)
+
+
+def _median(xs):
+    return _persentil(xs, 0.5)
+
+
+def pusat_kecamatan(gj):
+    """Titik pusat kasar (rata-rata simpul cincin luar) per 'kab|kec'."""
+    out = {}
+    for f in gj["features"]:
+        g = f["geometry"]
+        cincin = g["coordinates"][0] if g["type"] == "Polygon" else max(g["coordinates"], key=lambda p: len(p[0]))[0]
+        xs, ys = [c[0] for c in cincin], [c[1] for c in cincin]
+        out[f["properties"]["kab"] + "|" + f["properties"]["kec"]] = (sum(ys) / len(ys), sum(xs) / len(xs))
+    return out
+
+
+def _jarak_km(a, b):
+    r = math.pi / 180
+    dlat, dlon = (b[0] - a[0]) * r, (b[1] - a[1]) * r
+    h = math.sin(dlat / 2) ** 2 + math.cos(a[0] * r) * math.cos(b[0] * r) * math.sin(dlon / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(h))
+
+
+def tandai(baris, lahan, R):
+    """Saring lintasan yang cukup teramati, lalu tandai genangan per kecamatan
+    (relatif terhadap genangan khas musim kering kecamatan itu sendiri)."""
+    per = {}
+    for r in baris:
+        dom = lahan.get(r["k"])
+        if not dom or r["a_km2"] is None or r["a_km2"] < R["cakupan_min"] * dom:
+            continue
+        r = dict(r, frac=(r["b_km2"] or 0.0) / r["a_km2"])
+        per.setdefault(r["k"], []).append(r)
+    b1, b2 = R["bulan_kering"]
+    for k, rs in per.items():
+        kering = [r["frac"] for r in rs if b1 <= int(r["t"][5:7]) <= b2]
+        dasar = _median(kering) if kering else 0.0
+        batas = max(R["banjir_frac_min"], (dasar or 0.0) + R["naik_frac"])
+        for r in rs:
+            r["banjir"] = r["b_km2"] >= R["banjir_km2_min"] and r["frac"] >= batas
+            r["dasar"] = dasar
+    return per
+
+
+def _statistik(rs, R):
+    hujan_banjir = [r["r72"] for r in rs if r["banjir"] and r["r72"] is not None]
+    tabel = []
+    for x in R["ambang_mm"]:
+        lewat = [r for r in rs if r["r72"] is not None and r["r72"] >= x]
+        tabel.append([x, len(lewat), sum(1 for r in lewat if r["banjir"])])
+    return {"n_lintasan": len(rs), "n_banjir": sum(1 for r in rs if r["banjir"]),
+            "hujan72_p25": _persentil(hujan_banjir, 0.25), "hujan72_min": min(hujan_banjir) if hujan_banjir else None,
+            "hujan72_median": _median(hujan_banjir), "tabel": tabel}
+
+
+def ringkas(baris, lahan, gj_kec, R, sekarang=None):
+    per = tandai(baris, lahan, R)
+    pusat = pusat_kecamatan(gj_kec)
+    keluar = {"generated": (sekarang or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "periode": [min((r["t"] for r in baris), default=None), max((r["t"] for r in baris), default=None)],
+              "parameter": {k: R[k] for k in ("cakupan_min", "banjir_frac_min", "banjir_km2_min", "naik_frac",
+                                               "tetangga_km", "min_kejadian", "bulan_kering")},
+              "kecamatan": {}}
+    for k in pusat:
+        rs = per.get(k, [])
+        st = _statistik(rs, R)
+        kejadian = sorted((r for r in rs if r["banjir"]), key=lambda r: r["t"], reverse=True)
+        st.update({"lahan_km2": round(lahan[k], 2) if lahan.get(k) else None,
+                   "dasar_frac": round(rs[0]["dasar"], 4) if rs else None,
+                   "kejadian": [[r["t"], round(r["b_km2"], 2), round(r["frac"], 3), r["r72"], r["r7d"]] for r in kejadian[:40]],
+                   "sumber": "kecamatan"})
+        if st["n_banjir"] < R["min_kejadian"]:
+            sekitar = sorted((j for j in pusat if j != k and _jarak_km(pusat[k], pusat[j]) <= R["tetangga_km"]),
+                             key=lambda j: _jarak_km(pusat[k], pusat[j]))
+            gab = rs + [r for j in sekitar for r in per.get(j, [])]
+            sg = _statistik(gab, R)
+            if sekitar and sg["n_banjir"] >= R["min_kejadian"]:
+                st["sekitar"] = {"kecamatan": [j.split("|")[1] for j in sekitar], **sg}
+                st["sumber"] = "sekitar"
+        keluar["kecamatan"][k] = st
+    return keluar
+
+
+def hitung(ee, cfg, folder, cetak=print):
+    """Langkah build_static: perbarui baris bertambah lalu ringkas."""
+    R = cfg["riwayat"]
+    baris, selesai, gagal = perbarui(ee, cfg, folder, cetak=cetak)
+    p_lahan = os.path.join(folder, "lahan.csv")
+    if os.path.exists(p_lahan):
+        lahan = {r["k"]: float(r["km2"]) for r in csv.DictReader(open(p_lahan, encoding="utf-8"))}
+    else:
+        lahan = luas_lahan(ee, _siapkan(ee, cfg))
+        with open(p_lahan, "w", encoding="utf-8") as f:
+            f.write("k,km2\n" + "".join("%s,%.3f\n" % (k, v or 0) for k, v in sorted(lahan.items())))
+    hasil = ringkas(baris, lahan, muat_geojson("kecamatan_ee.geojson"), R)
+    hasil["bulan_dihitung"] = len(selesai)
+    hasil["bulan_gagal"] = gagal
+    return hasil

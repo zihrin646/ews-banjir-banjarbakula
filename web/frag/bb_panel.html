@@ -16,7 +16,7 @@
 <main>
   <div id="bbMap"></div>
   <aside>
-    <div class="tabs"><button data-t="kec" class="on">Kecamatan</button><button data-t="desa">Detail Desa</button><button data-t="awlr">Pos AWLR</button><button data-t="data">Data & Kontak</button><button data-t="riw">Riwayat WA</button></div>
+    <div class="tabs"><button data-t="kec" class="on">Kecamatan</button><button data-t="desa">Detail Desa</button><button data-t="awlr">Pos AWLR</button><button data-t="data">Data & Kontak</button><button data-t="banjir">Riwayat Banjir</button><button data-t="riw">Riwayat WA</button></div>
     <div class="pane on" id="bbPaneKec">
       <div id="bbPeringatan"></div>
       <table><thead><tr><th data-s="kec">Kecamatan</th><th data-s="lv">Level</th><th data-s="tma">TMA</th><th data-s="hujan" class="n">Hujan<br>72 j</th><th data-s="desa" class="n">Desa<br>terpicu</th><th data-s="jiwa" class="n">± Jiwa</th><th>WA</th></tr></thead><tbody id="bbTbKec"></tbody></table>
@@ -48,6 +48,7 @@
       <h3>5. WA Business API</h3>
       <p class="note" id="bbApiInfo"></p>
     </div>
+    <div class="pane" id="bbPaneBanjir"><p class="note">Memuat riwayat banjir…</p></div>
     <div class="pane" id="bbPaneRiw">
       <p class="note">Catatan pesan yang dibuka/dikirim dari halaman ini (peramban ini saja). Level yang sama tidak disarankan dikirim ulang sebelum <span id="bbCooldown"></span> jam.</p>
       <table><thead><tr><th>Waktu</th><th>Kecamatan</th><th>Level</th><th>Jalur</th></tr></thead><tbody id="bbTbRiw"></tbody></table>

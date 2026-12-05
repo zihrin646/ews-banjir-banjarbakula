@@ -12,7 +12,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "backend"))
-import ee_umum, tma, dinamis, zona, validasi  # noqa: E402
+import ee_umum, tma, dinamis, zona, validasi, riwayat  # noqa: E402
 
 lulus = gagal = 0
 
@@ -147,7 +147,8 @@ with tempfile.TemporaryDirectory() as d:
 
 # ---------------- E. graf EE dibangun tanpa galat nama (ee palsu)
 for nama, fn in (("dinamis", lambda e: dinamis.bangun(e, cfg, now_ms=0)), ("zona", lambda e: zona.bangun(e, cfg)),
-                 ("validasi", lambda e: validasi.bangun(e, cfg))):
+                 ("validasi", lambda e: validasi.bangun(e, cfg)),
+                 ("riwayat", lambda e: riwayat.bangun_bulan(e, riwayat._siapkan(e, cfg), [1, 2], e.Dictionary({}), "2021-01-01", "2021-02-01"))):
     try:
         fn(mock.MagicMock())
         cek("E " + nama + " graf tersusun", True, True)
@@ -164,6 +165,52 @@ with tempfile.TemporaryDirectory() as d:
     cek("F3 tma.json berisi 41 pos", len(t["pos"]), 41)
     st = json.load(open(os.path.join(d, "status.json")))
     cek("F4 status tanpa gagal", st["gagal"], 0)
+
+# ---------------- G. riwayat (murni Python)
+R = cfg["riwayat"]
+cek("G1 daftar bulan", riwayat.daftar_bulan("2025-11", dt.datetime(2026, 2, 3))[::1], ["2025-11", "2025-12", "2026-01", "2026-02"])
+cek("G2 bulan perlu: belum + 2 terakhir", riwayat.bulan_perlu(["2025-11", "2025-12", "2026-01", "2026-02"], {"2025-11", "2025-12", "2026-01", "2026-02"}),
+    ["2026-01", "2026-02"])
+cek("G3 bulan perlu: yang hilang", riwayat.bulan_perlu(["2025-11", "2025-12", "2026-01", "2026-02"], {"2025-12", "2026-01", "2026-02"}),
+    ["2025-11", "2026-01", "2026-02"])
+info = {"features": [{"properties": {"k": "BANJAR|MARTAPURA", "t": "2021-01-15", "o": 98.0, "b": 3.21234, "a": 40.0,
+                                     "r72v": 4000.0, "l72": 40.0, "r7v": 0, "l7": 0}}]}
+b0 = riwayat.baris_dari_info(info)[0]
+cek("G4 rata-rata hujan berbobot luas", (b0["r72"], b0["r7d"], b0["o"], b0["b_km2"]), (100.0, None, 98, 3.212))
+cek("G5 CSV pulang-pergi (null tetap null)", riwayat.baca_csv(riwayat.tulis_csv([b0]))[0], b0)
+
+def rb(k, t, b, a, r72):
+    return {"k": k, "t": t, "o": 1, "b_km2": b, "a_km2": a, "r72": r72, "r7d": None}
+gj = {"features": [
+    {"properties": {"kab": "A", "kec": "SATU"}, "geometry": {"type": "Polygon", "coordinates": [[[114.80, -3.40], [114.82, -3.40], [114.82, -3.42], [114.80, -3.40]]]}},
+    {"properties": {"kab": "A", "kec": "DUA"}, "geometry": {"type": "Polygon", "coordinates": [[[114.85, -3.40], [114.87, -3.40], [114.87, -3.42], [114.85, -3.40]]]}},
+    {"properties": {"kab": "A", "kec": "JAUH"}, "geometry": {"type": "Polygon", "coordinates": [[[116.00, -2.00], [116.02, -2.00], [116.02, -2.02], [116.00, -2.00]]]}}]}
+lahan = {"A|SATU": 100.0, "A|DUA": 100.0, "A|JAUH": 100.0}
+baris = [
+    rb("A|SATU", "2020-08-01", 0.5, 90, 5),      # musim kering: dasar 0,0056
+    rb("A|SATU", "2020-08-13", 0.5, 90, 0),
+    rb("A|SATU", "2021-01-10", 9.0, 90, 160),    # banjir
+    rb("A|SATU", "2021-01-22", 12.0, 90, 220),   # banjir
+    rb("A|SATU", "2021-02-03", 4.0, 90, 120),    # banjir (4,4 % >= 2 %)
+    rb("A|SATU", "2021-02-15", 1.0, 90, 130),    # tidak (1,1 %)
+    rb("A|SATU", "2021-03-01", 8.0, 30, 300),    # cakupan 30 % < 50 % -> dibuang
+    rb("A|SATU", "2021-03-13", 0.2, 90, None),   # hujan tak diketahui
+    rb("A|DUA", "2021-01-10", 3.0, 95, 150),     # banjir, tapi hanya 1 kejadian -> pakai sekitar
+    rb("A|DUA", "2021-08-10", 0.0, 95, 10),
+    rb("A|JAUH", "2021-01-10", 0.0, 95, 200),
+]
+hs = riwayat.ringkas(baris, lahan, gj, R, sekarang=dt.datetime(2026, 12, 6))
+s1 = hs["kecamatan"]["A|SATU"]
+cek("G6 cakupan < 50 % dibuang", s1["n_lintasan"], 7)
+cek("G7 jumlah banjir", s1["n_banjir"], 3)
+cek("G8 hujan mulai banjir (p25/min/median)", (s1["hujan72_p25"], s1["hujan72_min"], s1["hujan72_median"]), (140.0, 120, 160))
+cek("G9 tabel peluang >=150 mm", [r for r in s1["tabel"] if r[0] == 150][0], [150, 2, 2])
+cek("G10 kejadian terbaru dulu", [e[0] for e in s1["kejadian"]], ["2021-02-03", "2021-01-22", "2021-01-10"])
+d2 = hs["kecamatan"]["A|DUA"]
+cek("G11 sedikit kejadian -> gabung tetangga", (d2["sumber"], d2["sekitar"]["kecamatan"], d2["sekitar"]["n_banjir"]), ("sekitar", ["SATU"], 4))
+cek("G12 kecamatan jauh tidak digabung", (hs["kecamatan"]["A|JAUH"]["sumber"], hs["kecamatan"]["A|JAUH"]["n_banjir"]), ("kecamatan", 0))
+cek("G13 tanpa kejadian: ambang None, bukan 0", hs["kecamatan"]["A|JAUH"]["hujan72_p25"], None)
+cek("G14 periode", hs["periode"], ["2020-08-01", "2021-08-10"])
 
 print("\n%d lulus, %d gagal" % (lulus, gagal))
 sys.exit(1 if gagal else 0)
