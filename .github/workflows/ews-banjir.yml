@@ -2,9 +2,15 @@ name: EWS Banjir Banjarbakula
 
 on:
   schedule:
-    - cron: "30 21 * * *"   # 05:30 WITA — harian (hujan, Sentinel-1, TMA)
-    - cron: "30 3 * * *"    # 11:30 WITA — harian
-    - cron: "30 9 * * *"    # 17:30 WITA — harian
+    # Tiap 3 jam pada menit ganjil: jadwal GitHub sering terlambat/terlewat pada menit :00/:30
+    # dan saat server sibuk, jadi dibuat rapat supaya satu jadwal yang hilang tidak terasa.
+    - cron: "17 21 * * *"   # 05:17 WITA
+    - cron: "17 0 * * *"    # 08:17 WITA
+    - cron: "17 3 * * *"    # 11:17 WITA
+    - cron: "17 6 * * *"    # 14:17 WITA
+    - cron: "17 9 * * *"    # 17:17 WITA
+    - cron: "17 12 * * *"   # 20:17 WITA
+    - cron: "17 15 * * *"   # 23:17 WITA
   push:
     branches: [main]
     paths: ["data/tma/**", "config/**", "web/**"]   # operator unggah TMA -> terbit ulang beberapa menit
@@ -144,4 +150,3 @@ jobs:
           publish_branch: gh-pages
           force_orphan: true
           commit_message: "EWS Banjir ${{ env.MODE }} · ${{ github.run_id }}"
-          
