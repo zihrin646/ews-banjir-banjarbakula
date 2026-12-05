@@ -34,7 +34,11 @@ def bangun(ee, cfg, now_ms=None):
     aoi = kec.geometry().bounds().buffer(5000)
 
     imerg = ee.ImageCollection("NASA/GPM_L3/IMERG_V07")
-    smap = ee.ImageCollection("NASA/SMAP/SPL4SMGP/007")
+    # SMAP L4: versi 007 berhenti diperbarui; 008 masih jalan tetapi masuk EE tertunda berminggu-minggu.
+    # Gabungkan keduanya dan pakai hari terakhir yang ada (tanggalnya dilaporkan sebagai smap_last).
+    smap = ee.ImageCollection("NASA/SMAP/SPL4SMGP/008").select("sm_surface") \
+        .merge(ee.ImageCollection("NASA/SMAP/SPL4SMGP/007").select("sm_surface"))
+    smap_jendela = smap.filterDate(now.advance(-120, "day"), now)
     s1 = ee.ImageCollection("COPERNICUS/S1_GRD")
     gfs = ee.ImageCollection("NOAA/GFS0P25")
     # IMERG di EE tertunda ±1,5 hari. Jendela "sekarang-24 jam" selalu kosong dan
@@ -71,10 +75,9 @@ def bangun(ee, cfg, now_ms=None):
         return ee.ImageCollection(ee.List.sequence(1, Hj["api_hari"]).map(hari)).sum()
 
     def soil_image():
-        # SMAP L4 di EE tertunda beberapa hari; jendela 5 hari bisa kosong.
-        # Cari dalam 14 hari, lalu pakai HARI TERAKHIR yang tersedia (8 citra 3-jam).
-        f = smap.filterDate(now.advance(-14, "day"), now).select("sm_surface") \
-            .sort("system:time_start", False).limit(8)
+        # Hari terakhir yang tersedia dalam 120 hari (8 citra 3-jam). Umurnya dilaporkan,
+        # dan halaman menandai nilai yang lebih tua dari 10 hari sebagai tertunda.
+        f = smap_jendela.sort("system:time_start", False).limit(8)
         return lengkapi(f, "sm_surface").mean()
 
     latest_run = gfs.filterDate(now.advance(-30, "hour"), now).aggregate_max("creation_time")
@@ -157,6 +160,8 @@ def bangun(ee, cfg, now_ms=None):
         "s1_orbit_berpasangan": orbits_ok.size(),
         "s1_last": ee.Algorithms.If(after.size().gt(0),
                                     ee.Date(after.aggregate_max("system:time_start")).format("YYYY-MM-dd"), TIDAK_ADA),
+        "smap_last": ee.Algorithms.If(smap_jendela.size().gt(0),
+                                      ee.Date(smap_jendela.aggregate_max("system:time_start")).format("YYYY-MM-dd"), TIDAK_ADA),
         "waktu_utc": now.format("YYYY-MM-dd HH:mm"),
     })
     return {"kec": statistik_kec, "desa": statistik_desa, "meta": meta}
@@ -168,9 +173,9 @@ KOLOM_KEC = ["rain24_mm", "rain72_mm", "rain7d_mm", "rain_fcst72_mm", "api_index
 def rakit(kec_info, desa_info, meta):
     """Ubah hasil getInfo menjadi JSON untuk HTML. Murni Python, diuji tanpa EE."""
     keluar = {"generated": dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "sumber": "Earth Engine: IMERG V07, GFS 0.25, SMAP L4, Sentinel-1 GRD (era S1C/D)",
+              "sumber": "Earth Engine: IMERG V07, GFS 0.25, SMAP L4 v008/007, Sentinel-1 GRD (era S1C/D)",
               **{k: (None if meta.get(k) == TIDAK_ADA else meta.get(k))
-                 for k in ["imerg_last", "gfs_run", "s1_scenes", "s1_orbit_berpasangan", "s1_last", "waktu_utc"]},
+                 for k in ["imerg_last", "gfs_run", "s1_scenes", "s1_orbit_berpasangan", "s1_last", "smap_last", "waktu_utc"]},
               "kecamatan": [], "desa": {}}
     for f in kec_info["features"]:
         p = f["properties"]

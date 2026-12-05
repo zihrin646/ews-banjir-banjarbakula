@@ -325,6 +325,7 @@
       `</tbody></table>${catatan}`;
     el.querySelectorAll('tr[data-rk]').forEach(tr => tr.onclick = () => pilihKec(tr.dataset.rk));
   }
+  const umurSmap = D => D && D.smap_last ? (Date.now() - Date.parse(D.smap_last + 'T12:00:00Z')) / 864e5 : 0;
   /* ---------------- DETAIL DESA */
   const pct = (x, d) => x === null || x === undefined ? '–' : bbFmt(100 * x, d === undefined ? 1 : d) + ' %';
   function cariHasilDesa(kode) {
@@ -359,7 +360,7 @@
         <div><b>${dk && dk.rain7d_mm !== null && dk.rain7d_mm !== undefined ? bbFmt(dk.rain7d_mm, 1) + ' mm' : 'tidak diketahui'}</b><span>Hujan teramati 7 hari (IMERG)</span></div>
         <div><b>${dk && dk.rain_fcst72_mm !== null ? bbFmt(dk.rain_fcst72_mm, 0) + ' mm' : 'tidak diketahui'}</b><span>Prakiraan GFS 72 j (server)</span></div>
         <div><b>${dk && dk.api_index !== null ? bbFmt(dk.api_index, 1) : 'tidak diketahui'}</b><span>Indeks hujan anteseden (API 15 hari)</span></div>
-        <div><b>${dk && dk.soil_moisture !== null ? bbFmt(dk.soil_moisture, 3) + ' m³/m³' : 'tidak diketahui'}</b><span>Lengas tanah permukaan (SMAP)</span></div></div>
+        <div><b>${dk && dk.soil_moisture !== null ? bbFmt(dk.soil_moisture, 3) + ' m³/m³' : 'tidak diketahui'}</b><span>Lengas tanah permukaan (SMAP${D.smap_last ? ', ' + D.smap_last : ''})${umurSmap(D) > 10 ? ' <b style="color:#b45309">⚠ data ' + Math.round(umurSmap(D)) + ' hari lalu — tertunda di sumber</b>' : ''}</span></div></div>
         <p class="note">SAR meremehkan genangan di permukiman padat dan di bawah kanopi. "Tidak diketahui" = tidak ada lintasan atau data, bukan "tidak tergenang". Diperbarui ${new Date(D.generated).toLocaleString('id-ID', { timeZone: 'Asia/Makassar' })} WITA.</p>`;
     const pem = [
       h.tma.pos ? `TMA <b>${h.tma.pos.nama}</b> ${bbFmt(h.tma.pos.tma, 2)} m → ${BB_LEVEL[h.tma.level]}${h.tma.kesegaran !== 'segar' ? ' ⚠ ' + h.tma.kesegaran : ''}`
