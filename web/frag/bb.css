@@ -5,7 +5,7 @@
 .bb header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:8px 14px;background:#fff;border-bottom:1px solid var(--bb-line)}
 .bb header h1{font-size:16px;margin:0}
 .bb header .sub{font-size:12px;color:var(--bb-muted)}
-.bb .ctl{display:flex;gap:6px;align-items:center;font-size:13px}
+.bb .ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;min-width:0}
 .bb .seg{display:inline-flex;border:1px solid var(--bb-line);border-radius:6px;overflow:hidden}
 .bb .seg button{border:0;background:#fff;padding:5px 10px;font-size:13px;cursor:pointer}
 .bb .seg button.on{background:#1f4e79;color:#fff}
@@ -43,7 +43,44 @@
 .bb .modal .box{background:#fff;border-radius:10px;width:min(620px,94vw);max-height:90vh;overflow:auto;padding:14px 16px}
 .bb .modal pre{white-space:pre-wrap;font:12.5px/1.45 system-ui,sans-serif;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px}
 .bb .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
-@media (max-width:900px){.bb main{grid-template-columns:1fr;grid-template-rows:55vh auto}.bb aside{border-left:0;border-top:1px solid var(--bb-line)}}
+/* ---- HP / layar sempit: halaman bergulir biasa (bukan 100vh), tanpa geser ke samping ---- */
+@media (max-width:900px){
+.bb{height:auto;min-height:100vh;overflow-x:hidden}
+.bb header{padding:8px 10px;gap:6px 10px}
+.bb header h1{font-size:15px}
+.bb header .sub{display:none}
+.bb .ctl{flex-wrap:wrap;width:100%;gap:4px 6px}
+.bb .seg{flex-wrap:wrap}
+.bb .seg button{padding:6px 9px;font-size:12.5px}
+.bb #bbBadges{gap:4px}
+.bb .badge{white-space:normal;line-height:1.35}
+.bb #bbWaKawasan{width:100%;padding:8px}
+.bb main{display:block}
+.bb #bbMap{height:52vh;min-height:280px}
+.bb aside{border-left:0;border-top:1px solid var(--bb-line);display:block}
+.bb .tabs{position:sticky;top:0;z-index:500;background:#fff;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.bb .tabs::-webkit-scrollbar{display:none}
+.bb .tabs button{flex:0 0 auto;padding:10px 12px;white-space:nowrap}
+.bb .pane{overflow:visible;padding:8px 10px}
+.bb .pane table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+.bb th{position:static}
+.bb th,.bb td{padding:5px 4px}
+.bb .kv{grid-template-columns:repeat(2,1fr)}
+.bb .bar{grid-template-columns:96px 1fr 78px}
+.bb .desa-h{flex-direction:column}
+.bb input[type=text]{max-width:100%}
+.bb .legend{font-size:11px;line-height:1.35;padding:5px 7px;max-width:62vw}
+.bb .legend summary{cursor:pointer;font-weight:600}
+.bb .leaflet-control-attribution{font-size:9px;max-width:100vw;white-space:normal}
+.bb .modal .box{padding:10px 12px}
+/* Tabel kecamatan: kolom "Desa terpicu" disembunyikan supaya tombol WA tetap terlihat tanpa geser */
+.bb #bbPaneKec th:nth-child(5),.bb #bbPaneKec td:nth-child(5){display:none}
+.bb #bbPaneKec table{font-size:12px}
+.bb #bbPaneKec .lv{min-width:0;padding:2px 4px;font-size:11px}
+.bb #bbPaneKec{padding:8px 4px}
+.bb #bbPaneKec .btn.wa{padding:4px 6px}
+.bb #bbPaneKec th,.bb #bbPaneKec td{padding:5px 3px}
+}
 .bb .kv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 8px}
 .bb .kv div{background:#f6f8fb;border:1px solid #edf0f4;border-radius:6px;padding:5px 7px}
 .bb .kv b{display:block;font-size:14px;font-variant-numeric:tabular-nums}

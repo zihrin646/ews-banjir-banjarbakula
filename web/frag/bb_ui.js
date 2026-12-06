@@ -42,11 +42,12 @@
   const lapS1 = L.layerGroup().addTo(peta);
   peta.fitBounds(lapDesa.getBounds());
   const leg = L.control({ position: 'bottomleft' });
+  const HP = window.matchMedia && window.matchMedia('(max-width: 900px)').matches;
   leg.onAdd = () => { const d = L.DomUtil.create('div', 'legend');
-    d.innerHTML = '<b>Status desa</b><br>' + BB_LEVEL.map((n, i) => `<i style="background:${WARNA[i]}"></i>${n}`).join('<br>') +
+    d.innerHTML = `<details${HP ? '' : ' open'}><summary>Legenda · status desa</summary>` + BB_LEVEL.map((n, i) => `<i style="background:${WARNA[i]}"></i>${n}`).join('<br>') +
       `<br><i style="background:${NA}"></i>Tidak diketahui<br><i style="background:#fc8d59;opacity:.35;border-style:dashed"></i>Terpicu, zona belum ada/0 km²<br>` +
       '<span style="font-size:11px;color:#555">● pos AWLR (warna = level)</span>' +
-      '<br><i style="background:none;border:2px solid #1d4ed8"></i>Genangan teramati Sentinel-1'; return d; };
+      '<br><i style="background:none;border:2px solid #1d4ed8"></i>Genangan teramati Sentinel-1</details>'; L.DomEvent.disableClickPropagation(d); return d; };
   leg.addTo(peta);
 
   const uji = () => S.modeHujan === 'naik' || S.modeHujan === 'seragam';
@@ -342,6 +343,8 @@
     document.querySelectorAll('.bb .tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === 'desa'));
     document.querySelectorAll('.bb .pane').forEach(p => p.classList.toggle('on', p.id === 'bbPaneDesa'));
     gambarDetailDesa();
+    if (HP) { const tb = document.querySelector('.bb .tabs button[data-t="desa"]'); if (tb) tb.scrollIntoView({ inline: 'center', block: 'nearest' });
+      document.querySelector('.bb aside').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   }
   function batang(daftar, sorot) {
     return daftar.map((r, i) => `<div class="bar ${sorot && sorot.includes(i) ? 'sorot' : ''}"><span>${r.label}</span>
