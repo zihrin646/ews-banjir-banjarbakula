@@ -14,7 +14,7 @@
     api: String(window.EWS_API || '').replace(/\/$/, ''), dinamis: null, dinKec: {}, tmaApi: null, apiInfo: null,
     kontak: muat(KUNCI.kontak, {}), riwayat: muat(KUNCI.riw, {}), log: muat(KUNCI.riw + '_log', []),
     hasil: [], urut: { kol: 'lv', arah: -1 }, pilih: null, risiko: null, risikoInfo: null, desaPilih: null,
-    riwBanjir: null
+    riwBanjir: null, gen: null, genSk: 'mati'
   };
   const desaPerKec = {}, fiturDesa = {};
   BB_DESA.features.forEach(f => fiturDesa[f.properties.kode] = f);
@@ -41,14 +41,24 @@
   const lapSorot = L.layerGroup().addTo(peta);
   const lapS1 = L.layerGroup().addTo(peta);
   peta.fitBounds(lapDesa.getBounds());
+  const GEN_KELAS = [['≤ 0,5 m', 'rgba(158,202,225,.85)'], ['0,5–1 m', 'rgba(66,146,198,.9)'], ['1–2 m', 'rgba(8,81,156,.9)'], ['> 2 m', 'rgba(8,48,107,.95)']];
   const leg = L.control({ position: 'bottomleft' });
   const HP = window.matchMedia && window.matchMedia('(max-width: 900px)').matches;
   leg.onAdd = () => { const d = L.DomUtil.create('div', 'legend');
     d.innerHTML = `<details${HP ? '' : ' open'}><summary>Legenda · status desa</summary>` + BB_LEVEL.map((n, i) => `<i style="background:${WARNA[i]}"></i>${n}`).join('<br>') +
       `<br><i style="background:${NA}"></i>Tidak diketahui<br><i style="background:#fc8d59;opacity:.35;border-style:dashed"></i>Terpicu, zona belum ada/0 km²<br>` +
       '<span style="font-size:11px;color:#555">● pos AWLR (warna = level)</span>' +
-      '<br><i style="background:none;border:2px solid #1d4ed8"></i>Genangan teramati Sentinel-1</details>'; L.DomEvent.disableClickPropagation(d); return d; };
+      '<br><i style="background:none;border:2px solid #1d4ed8"></i>Genangan teramati Sentinel-1' +
+      '<br><b style="font-size:11px">Genangan dari muka air sungai</b><br>' + GEN_KELAS.map(k => `<i style="background:${k[1]}"></i>${k[0]}`).join('<br>') +
+      '</details>'; L.DomEvent.disableClickPropagation(d); return d; };
   leg.addTo(peta);
+  let lapGen = null;
+  peta.createPane('genangan'); peta.getPane('genangan').style.zIndex = 450; peta.getPane('genangan').style.pointerEvents = 'none';   // di atas poligon desa, di bawah penanda pos
+  const kendaliGen = L.control({ position: 'topright' });
+  kendaliGen.onAdd = () => { const d = L.DomUtil.create('div', 'legend gen-ctl');
+    d.innerHTML = '<label style="font-weight:600;font-size:12px">Genangan dari AWLR + FABDEM<br><select id="bbGenSel" style="max-width:210px"><option value="mati">— mati —</option></select></label>';
+    L.DomEvent.disableClickPropagation(d); return d; };
+  kendaliGen.addTo(peta);
 
   const uji = () => S.modeHujan === 'naik' || S.modeHujan === 'seragam';
   const labelHujan = () => S.modeHujan === 'seragam' ? `SIMULASI seragam ${bbFmt(S.skenarioMm)} mm`
@@ -184,7 +194,7 @@
       || '<tr><td colspan="4" class="note">Belum ada.</td></tr>';
   }
 
-  function render() { hitung(); gambarPeta(); gambarTabel(); gambarBadge(); gambarBanjir(); if (S.desaPilih) gambarDetailDesa(); }
+  function render() { hitung(); gambarPeta(); gambarTabel(); gambarBadge(); gambarBanjir(); gambarDampak(); if (S.desaPilih) gambarDetailDesa(); }
 
   /* ---------------- WA */
   function waktuWita() { return new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar', dateStyle: 'short', timeStyle: 'short' }); }
@@ -250,6 +260,71 @@
     const tr = document.querySelector(`#bbTbKec tr[data-k="${k}"]`); if (tr) tr.scrollIntoView({ block: 'nearest' });
   }
 
+  /* ---------------- GENANGAN DARI MUKA AIR SUNGAI (AWLR + FABDEM, HAND-FIM) */
+  const rupiah = v => v === null || v === undefined ? '–' : v >= 1e9 ? 'Rp' + bbFmt(v / 1e9, 2) + ' M' : v >= 1e6 ? 'Rp' + bbFmt(v / 1e6, 1) + ' jt' : 'Rp' + bbFmt(v);
+  const NAMA_USAHA = { sawah: 'Sawah', kebun: 'Kebun/perkebunan', ladang: 'Pertanian lahan kering', tambak: 'Tambak', permukiman: 'Permukiman' };
+  const genAktif = () => S.gen && S.genSk !== 'mati' && S.gen.skenario[S.genSk] && S.gen.skenario[S.genSk].tersedia ? S.gen.skenario[S.genSk] : null;
+  function isiKendaliGen() {
+    const el = $('bbGenSel'); if (!el || !S.gen) return;
+    el.innerHTML = '<option value="mati">— mati —</option>' + Object.entries(S.gen.skenario).map(([k, v]) =>
+      `<option value="${k}"${v.tersedia ? '' : ' disabled'}>${k === 'aktual' ? 'TMA terkini' : v.label.replace('Simulasi: semua sungai ', 'Simulasi: sungai ')}${v.tersedia ? '' : ' (tidak ada TMA segar)'}</option>`).join('');
+    el.value = S.genSk;
+    el.onchange = () => { S.genSk = el.value; gambarGen(); gambarDampak(); if (S.desaPilih) gambarDetailDesa(); };
+  }
+  function gambarGen() {
+    if (lapGen) { peta.removeLayer(lapGen); lapGen = null; }
+    const sk = genAktif(); if (!sk) return;
+    lapGen = L.imageOverlay(S.api + '/' + sk.png + '?v=' + encodeURIComponent(S.gen.generated), S.gen.bounds, { opacity: 0.9, interactive: false, pane: 'genangan' }).addTo(peta);
+  }
+  function genDesaHtml(p) {
+    if (!S.gen) return '<p class="note">Belum ada — dihitung server bila cache medan (FABDEM) sudah dibangun.</p>';
+    const sk = genAktif();
+    if (!sk) {
+      const ak = S.gen.skenario.aktual;
+      return `<p class="note">${ak && !ak.tersedia ? 'TMA terkini: ' + ak.alasan + '. ' : ''}Pilih skenario di kotak <b>Genangan dari AWLR + FABDEM</b> pada peta.</p>`;
+    }
+    const v = sk.desa[p.kode];
+    const kepala = `<p class="note">${sk.label}. Sebaran mengikuti medan (FABDEM 30 m), tidak dibatasi batas desa.</p>`;
+    if (!v || !v.km2) return kepala + `<p style="font-size:12.5px">Tidak ada genangan di desa ini pada skenario ini${v && v.tak_tahu_km2 ? ` (${bbFmt(v.tak_tahu_km2, 2)} km² tidak diketahui)` : ''}.</p>`;
+    let h = kepala + `<div class="kv"><div><b>${bbFmt(v.km2, 2)} km²</b><span>Luas tergenang</span></div>
+      <div><b>${v.dalam_rata_m === null ? '–' : bbFmt(v.dalam_rata_m, 2) + ' m'}</b><span>Kedalaman rata-rata</span></div>
+      ${v.tak_tahu_km2 ? `<div><b>${bbFmt(v.tak_tahu_km2, 2)} km²</b><span>Tidak diketahui</span></div>` : ''}</div>
+      <p class="note">Per kedalaman: ${GEN_KELAS.map((k, i) => `${k[0]} ${bbFmt(v.kelas_km2[i], 2)} km²`).join(' · ')}</p>`;
+    if (v.usaha) {
+      const rows = Object.entries(v.usaha).map(([n, u]) => `<tr><td>${NAMA_USAHA[n] || n}</td><td class="n">${bbFmt(u.ha.reduce((a, b) => a + b, 0), 1)}</td><td class="n">${rupiah(u.rp)}</td></tr>`).join('');
+      const tot = Object.values(v.usaha).reduce((a, u) => a + u.rp, 0);
+      h += `<table><thead><tr><th>Lahan usaha tergenang</th><th class="n">ha</th><th class="n">Taksiran kerugian</th></tr></thead><tbody>${rows}
+        <tr><td><b>Jumlah</b></td><td></td><td class="n"><b>${rupiah(tot)}</b></td></tr></tbody></table><p class="note">Nilai indikatif — lihat dasar perhitungan di tab Dampak.</p>`;
+    } else h += `<p class="note">${S.gen.lahan && S.gen.lahan.sumber ? 'Tidak ada lahan usaha tergenang.' : 'Kerugian ekonomi menunggu peta penutupan lahan KLHK.'}</p>`;
+    return h;
+  }
+  function gambarDampak() {
+    const el = $('bbPaneDampak'); if (!el) return;
+    if (!S.gen) { el.innerHTML = '<p class="note">Genangan dari muka air sungai belum dihitung server. Jalankan workflow mode <b>semua</b> sekali untuk membangun cache medan (FABDEM).</p>'; return; }
+    const sk = genAktif(), G = S.gen;
+    const pos = (G.pos || []).map(r => `<tr><td>${r.nama || r.uid}</td><td>${r.status}</td><td class="n">${r.dh === null ? '–' : '+' + bbFmt(r.dh, 2) + ' m'}</td></tr>`).join('');
+    const metode = `<p class="note"><b>Metode.</b> ${G.metode}. Pos AWLR hanya mencatat tinggi relatif, jadi yang dipakai <i>kenaikan</i> muka air di atas batas normal tiap pos; nilainya diteruskan sepanjang alur sungai (≤ 20 km dari pos) lalu ke lahan yang HAND-nya (tinggi di atas alur tempat air mengalir) lebih rendah. Pos tanpa bacaan segar tidak dipakai, dan alurnya ditandai tidak diketahui (tidak diwarnai). ${G.sumber || ''}</p>`;
+    if (!sk) { el.innerHTML = `<p class="note">Pilih skenario di kotak <b>Genangan dari AWLR + FABDEM</b> pada peta.${G.skenario.aktual && !G.skenario.aktual.tersedia ? ' TMA terkini: ' + G.skenario.aktual.alasan + '.' : ''}</p>
+      <h3>Status pos AWLR</h3><table><thead><tr><th>Pos</th><th>Status</th><th class="n">Δh</th></tr></thead><tbody>${pos}</tbody></table>${metode}`; return; }
+    const perKec = {};
+    Object.entries(sk.desa).forEach(([kode, v]) => { const f = fiturDesa[kode]; if (!f) return;
+      const k = f.properties.kab + '|' + f.properties.kec, o = perKec[k] || (perKec[k] = { km2: 0, rp: 0, ha: 0, f });
+      o.km2 += v.km2 || 0; if (v.usaha) Object.values(v.usaha).forEach(u => { o.rp += u.rp; o.ha += u.ha.reduce((a, b) => a + b, 0); }); });
+    const kec = Object.values(perKec).filter(o => o.km2 > 0).sort((a, b) => (b.rp - a.rp) || (b.km2 - a.km2));
+    const eko = sk.ekonomi;
+    const ekoHtml = eko ? `<table><thead><tr><th>Lahan usaha</th><th class="n">ha tergenang</th><th class="n">Taksiran kerugian</th></tr></thead><tbody>` +
+      Object.entries(eko).map(([n, e]) => `<tr><td>${NAMA_USAHA[n] || n}<br><span class="note">${e.dasar}; ${e.satuan}</span></td><td class="n">${bbFmt(e.ha, 1)}</td><td class="n">${rupiah(e.rp)}</td></tr>`).join('') +
+      `<tr><td><b>Jumlah</b></td><td></td><td class="n"><b>${rupiah(Object.values(eko).reduce((a, e) => a + e.rp, 0))}</b></td></tr></tbody></table><p class="note">${G.lahan.catatan} Sumber lahan: ${G.lahan.sumber}.</p>`
+      : `<p class="note">${G.lahan ? G.lahan.catatan : ''}</p>`;
+    el.innerHTML = `<h3 style="margin-top:2px">${sk.label}</h3>
+      <div class="kv"><div><b>${bbFmt(sk.km2, 1)} km²</b><span>Tergenang</span></div><div><b>${bbFmt(sk.tak_tahu_km2, 1)} km²</b><span>Tidak diketahui</span></div>
+      <div><b>${eko ? rupiah(Object.values(eko).reduce((a, e) => a + e.rp, 0)) : '–'}</b><span>Taksiran kerugian</span></div></div>
+      <h3>Kerugian lahan usaha masyarakat</h3>${ekoHtml}
+      <h3>Per kecamatan</h3><table><thead><tr><th>Kecamatan</th><th class="n">km²</th><th class="n">ha usaha</th><th class="n">Kerugian</th></tr></thead><tbody>` +
+      kec.map(o => `<tr data-rk="${kunciKec(o.f.properties)}" style="cursor:pointer"><td>${titleCase(o.f.properties.kec)}<br><span class="note">${titleCase(o.f.properties.kab)}</span></td><td class="n">${bbFmt(o.km2, 2)}</td><td class="n">${eko ? bbFmt(o.ha, 1) : '–'}</td><td class="n">${eko ? rupiah(o.rp) : '–'}</td></tr>`).join('') +
+      `</tbody></table><h3>Status pos AWLR</h3><table><thead><tr><th>Pos</th><th>Status</th><th class="n">Δh</th></tr></thead><tbody>${pos}</tbody></table>${metode}`;
+    el.querySelectorAll('tr[data-rk]').forEach(tr => tr.onclick = () => pilihKec(tr.dataset.rk));
+  }
   /* ---------------- RIWAYAT BANJIR (Sentinel-1 2017–kini vs hujan IMERG 7 hari) */
   function labelZonaTeknis() {
     const z = S.zonaInfo || {};
@@ -408,6 +483,7 @@
         <p class="note">Balita + lansia: <b>${bbFmt(pf.rentan)} jiwa (${pct(pf.pRentan)})</b>. Data penyandang disabilitas dan ibu hamil tidak tersedia di sumber ini.</p>
         <h3>Mata pencaharian</h3>${pf.kerja ? batang(pf.kerja, [1, 2]) : '<p class="note">Tidak tersedia.</p>'}
         <h3>Pendidikan</h3>${pf.pdd ? batang(pf.pdd) : '<p class="note">Tidak tersedia.</p>'}</div>
+      <div class="sec"><h3>Genangan dari muka air sungai</h3>${genDesaHtml(p)}</div>
       <div class="sec"><h3>Riwayat banjir di Kec. ${titleCase(p.kec)}</h3>${riwDesaHtml(h)}</div>
       <div class="sec"><h3>Pengamatan satelit</h3>${amatHtml}</div>
       <div class="sec"><h3>Indeks risiko proksi</h3>${risikoHtml}</div>
@@ -542,7 +618,14 @@
       S.riwBanjir = JSON.parse(await cobaFetch(S.api + '/api/riwayat.json'));
       info.push('riwayat: ' + (S.riwBanjir.periode || []).join('–'));
     } catch (e) { info.push('riwayat: belum ada'); }
+    try {
+      S.gen = JSON.parse(await cobaFetch(S.api + '/api/genangan.json'));
+      const ak = S.gen.skenario && S.gen.skenario.aktual;
+      if (S.genSk === 'mati' && ak && ak.tersedia) S.genSk = 'aktual';
+      info.push('genangan AWLR: ' + S.gen.generated);
+    } catch (e) { info.push('genangan AWLR: belum ada'); }
     S.apiInfo = S.api + ' — ' + info.join(' · ');
+    isiKendaliGen(); gambarGen();
     gambarAwlr(); gambarS1(); render();
   }
   function gambarS1() {
@@ -589,7 +672,7 @@
   document.querySelectorAll('.bb .tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.bb .tabs button').forEach(x => x.classList.toggle('on', x === b));
     document.querySelectorAll('.bb .pane').forEach(p => p.classList.remove('on'));
-    $({ kec: 'bbPaneKec', desa: 'bbPaneDesa', awlr: 'bbPaneAwlr', data: 'bbPaneData', riw: 'bbPaneRiw', banjir: 'bbPaneBanjir' }[b.dataset.t]).classList.add('on'); });
+    $({ kec: 'bbPaneKec', desa: 'bbPaneDesa', awlr: 'bbPaneAwlr', data: 'bbPaneData', riw: 'bbPaneRiw', banjir: 'bbPaneBanjir', dampak: 'bbPaneDampak' }[b.dataset.t]).classList.add('on'); });
   $('bbTbKec').addEventListener('click', e => {
     const w = e.target.closest('[data-wa]'); if (w) { waKecamatan(w.dataset.wa); return; }
     const tr = e.target.closest('tr[data-k]'); if (tr) pilihKec(tr.dataset.k); });

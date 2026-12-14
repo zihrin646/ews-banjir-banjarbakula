@@ -10,12 +10,17 @@ GitHub Actions dan menulis hasilnya sebagai berkas statis untuk GitHub Pages
     zona      zona HAND/GFI per desa (sekali, atau bila parameter config/ berubah)
     validasi  kalibrasi HAND/GFI/gabungan terhadap banjir Jan 2021 (sekali)
     riwayat   riwayat genangan Sentinel-1 2017–kini vs hujan IMERG per kecamatan (bertambah)
-    semua     harian + zona + validasi + riwayat
+    medan     bangun ulang cache medan (FABDEM 30 m + arah aliran MERIT -> HAND, alur, desa)
+    semua     harian + zona + validasi + riwayat (+ medan bila cache belum ada)
+
+Genangan berbasis AWLR (api/genangan.json + api/genangan/*.png) dihitung di SEMUA mode
+tanpa Earth Engine, asal cache medan (MEDAN_CACHE, default ../cache/medan.npz) tersedia.
 
 Keluaran (OUT_DIR, default ../site):
   api/tma.json · api/dinamis.json · api/zona_desa.csv · api/zona_meta.json
   api/validasi/*.csv + putusan_*.txt · api/validasi.json
-  api/riwayat/baris.csv + bulan.txt + lahan.csv · api/riwayat.json · status.json · health
+  api/riwayat/baris.csv + bulan.txt + lahan.csv · api/riwayat.json
+  api/genangan.json + api/genangan/*.png · status.json · health
 
 Langkah yang gagal TIDAK menimpa berkas lama: halaman tetap menampilkan data
 sah terakhir, dan umurnya terlihat dari 'generated'.
@@ -31,7 +36,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 OUT = os.path.abspath(os.environ.get("OUT_DIR", os.path.join(HERE, "..", "site")))
 MODE = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("MODE", "harian")).strip().lower()
-BUTUH_EE = {"harian", "zona", "validasi", "riwayat", "semua"}
+BUTUH_EE = {"harian", "zona", "validasi", "riwayat", "medan", "semua"}
+MEDAN = os.path.abspath(os.environ.get("MEDAN_CACHE", os.path.join(HERE, "..", "cache", "medan.npz")))
 
 STATUS = {"mode": MODE, "mulai": dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat() + "Z", "langkah": []}
 
@@ -103,6 +109,27 @@ def main():
                                cetak=lambda *a: print(*a, flush=True))
             tulis("api/riwayat.json", r)
         langkah("api/riwayat.json", _riw)
+
+    if MODE == "medan" or (MODE == "semua" and not os.path.exists(MEDAN)):
+        import medan
+        langkah("cache medan", lambda: medan.bangun(ee, cfg, MEDAN, cetak=lambda *a: print(*a, flush=True)))
+
+    if os.path.exists(MEDAN):
+        import genangan
+        import medan
+
+        def _gen():
+            med, meta = medan.muat(MEDAN)
+            p_tma = os.path.join(OUT, "api", "tma.json")
+            tma_json = json.load(open(p_tma, encoding="utf-8")) if os.path.exists(p_tma) else None
+            titik = json.load(open(os.path.join(HERE, "data", "awlr_titik.json"), encoding="utf-8"))
+            pl, leg = genangan.muat_pl(os.path.join(HERE, "data", "pl30.png"), meta)
+            r = genangan.hitung(med, meta, cfg, tma_json, titik, os.path.join(OUT, "api", "genangan"),
+                                ee_umum.muat_geojson("desa_ee.geojson"), cetak=lambda *a: print(*a, flush=True), pl=pl, leg=leg)
+            tulis("api/genangan.json", r)
+        langkah("api/genangan.json", _gen)
+    else:
+        print("Lewati genangan AWLR: cache medan belum ada (jalankan mode semua/medan sekali)", flush=True)
 
     tulis("health", {"ok": True, "ee": ee is not None, "mode": MODE,
                      "generated": dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat() + "Z"})
