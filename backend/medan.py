@@ -18,6 +18,7 @@ Isi cache (npz):
   alur90    bool   [H90,W90]  sel alur (akumulasi hulu >= upa_min_km2)
   upa90     float32[H90,W90]  luas tangkapan hulu (km²) — untuk menancapkan pos
   desa30    int16  [H30,W30]  indeks desa (urutan desa_ee.geojson), -1 = di luar
+  air30     uint8  [H30,W30]  frekuensi air permukaan JRC GSW 1984–2021 (%) — sungai, waduk, kolam tetap
   meta      json   asal grid, resolusi, versi
 """
 import json
@@ -30,7 +31,7 @@ import numpy as np
 from ee_umum import muat_geojson
 
 NODATA = 32767
-VERSI = "medan-1"
+VERSI = "medan-2"
 RES30 = 1.0 / 3600.0      # 1 detik busur
 RES90 = 3.0 / 3600.0      # 3 detik busur (grid MERIT)
 
@@ -200,17 +201,20 @@ def bangun(ee, cfg, jalur, cetak=print):
     fab = ee.ImageCollection("projects/sat-io/open-datasets/FABDEM").mosaic().select(0).toFloat()
     z30 = unduh(ee, fab.unmask(-9999), g, RES30, cetak=cetak)
     z30[z30 <= -9000] = np.nan
+    gsw = ee.Image("JRC/GSW1_4/GlobalSurfaceWater").select("occurrence").unmask(0).toUint8()
+    air30 = unduh(ee, gsw, g, RES30, dtype="uint8", cetak=cetak)
     cetak("medan: unduh selesai (%.0f s)" % (time.time() - t0))
     alur90 = upa90 >= M["upa_min_km2"]
     drain90 = alur_tujuan(hilir(dir90), alur90)
     hand_cm = hitung_hand(z30, drain90, muka_alur(z30, alur90), g["w90"])
     desa30 = rasterkan_desa(muat_geojson("desa_ee.geojson"), g)
     meta = dict(g, versi=VERSI, upa_min_km2=M["upa_min_km2"], dibuat=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                sumber="FABDEM V1-2 (Copernicus WorldDEM-30 © DLR e.V., CC BY-NC-SA 4.0) + MERIT Hydro v1.0.1 (dir, upa)",
+                sumber="FABDEM V1-2 (Copernicus WorldDEM-30 © DLR e.V., CC BY-NC-SA 4.0) + MERIT Hydro v1.0.1 (dir, upa)"
+                       " + JRC Global Surface Water v1.4 (occurrence)",
                 sah_pct=round(100.0 * float(np.mean(hand_cm != NODATA)), 1))
     os.makedirs(os.path.dirname(jalur) or ".", exist_ok=True)
     np.savez_compressed(jalur + ".tmp.npz", hand_cm=hand_cm, drain90=drain90, alur90=alur90,
-                        upa90=upa90.astype(np.float32), desa30=desa30, meta=json.dumps(meta))
+                        upa90=upa90.astype(np.float32), desa30=desa30, air30=air30, meta=json.dumps(meta))
     os.replace(jalur + ".tmp.npz", jalur)
     cetak("medan: tersimpan %s (%.1f MB, %.0f s, HAND sah %.1f %%)" % (jalur, os.path.getsize(jalur) / 1e6,
                                                                      time.time() - t0, meta["sah_pct"]))

@@ -78,4 +78,11 @@ cek('E2 rp sawah = ha x 29,25 jt x 0,3', abs(e['sawah']['rp'] - e['sawah']['ha']
 cek('E3 rp permukiman = ha x 20 rumah x Rp2 jt', abs(e['permukiman']['rp'] - e['permukiman']['ha']*20*2000000) < 5e5, True)
 dA = outE['skenario']['s050']['desa']['A']['usaha']
 cek('E4 desa A (kiri) hanya sawah', list(dA.keys()), ['sawah'])
+# Air tetap (JRC): kolom alur 90..92 frekuensi 90 % -> bukan genangan, tak dicat, tak dihitung
+medA = dict(med); air = np.zeros(desa30.shape, np.uint8); air[:, 90:93] = 90; medA['air30'] = air
+outA = genangan.hitung(medA, g, cfg, tma, titik, tempfile.mkdtemp(), gj, sekarang=skr, cetak=lambda *a: None)
+sA, s0 = outA['skenario']['s050'], out['skenario']['s050']
+cek('A1 air tetap dikeluarkan dari luas tergenang', sA['km2'] < s0['km2'] and sA['air_tetap_km2'] > 0, True)
+cek('A2 luas air tetap + tergenang = luas lama', abs(sA['km2'] + sA['air_tetap_km2'] - s0['km2']) < 1e-6 + 0.01, True)
+cek('A3 HAND rendah dilaporkan', s0['hand_rendah_km2'] > 0 and s0['hand_rendah_km2'] <= s0['km2'], True)
 print(ok, 'lulus,', gagal, 'gagal (dengan ekonomi)')

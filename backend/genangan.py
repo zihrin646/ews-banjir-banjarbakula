@@ -8,6 +8,8 @@ diketahui), jadi yang dipakai adalah KENAIKAN muka air di atas batas normal pos:
 Δh diinterpolasi ke sel alur sungai (IDW, jarak ≤ radius_km dari pos yang sudah ditancapkan
 ke alur). Piksel 30 m tergenang bila HAND-nya < Δh alur tempat ia mengalir; kedalaman = Δh − HAND.
 Batas desa hanya dipakai SESUDAHNYA untuk statistik — sebaran tidak dipotong batas administrasi.
+Air tetap (frekuensi JRC GSW >= air_tetap_pct: badan sungai, waduk Riam Kanan, kolam) bukan genangan:
+diberi nilai -1, tidak dicat, tidak dihitung sebagai luas tergenang maupun kerugian.
 
 Prinsip "nol bukan netral":
   · Pos tanpa bacaan / bacaan basi (> tma_maks_jam) / skema elevasi (bendungan) TIDAK dipakai;
@@ -71,8 +73,11 @@ def stage_alur(alur90, tancap, dh_pos, radius_km, semua_pos=None):
     return nilai
 
 
-def petakan(med, stage90):
-    """Kedalaman genangan 30 m (m). NaN = tidak diketahui; 0 = tidak tergenang."""
+AIR_TETAP = -1.0
+
+
+def petakan(med, stage90, air_tetap_pct=50):
+    """Kedalaman genangan 30 m (m). NaN = tidak diketahui; 0 = tidak tergenang; -1 = air tetap."""
     hand = med["hand_cm"]; drain = med["drain90"]
     H30, W30 = hand.shape; w90 = med["alur90"].shape[1]
     r = (np.arange(H30) // 3)[:, None]; c = (np.arange(W30) // 3)[None, :]
@@ -80,7 +85,10 @@ def petakan(med, stage90):
     st = np.where(tujuan >= 0, stage90[np.clip(tujuan, 0, None)], np.nan)
     h = np.where(hand == NODATA, np.nan, hand / 100.0)
     dalam = st - h
-    return np.where(np.isnan(st) | np.isnan(h), np.nan, np.clip(dalam, 0, None)).astype(np.float32)
+    dalam = np.where(np.isnan(st) | np.isnan(h), np.nan, np.clip(dalam, 0, None)).astype(np.float32)
+    if "air30" in med:
+        dalam[med["air30"] >= air_tetap_pct] = AIR_TETAP
+    return dalam
 
 
 # ============================================================ keluaran
@@ -93,6 +101,7 @@ def statistik_desa(dalam, desa30, n_desa, lat_tengah):
     tahu = ~np.isnan(v)
     basah = tahu & (v > 0)
     hasil = {"km2": np.bincount(d[basah], minlength=n_desa) * km2_px,
+             "air_tetap_km2": np.bincount(d[tahu & (v < 0)], minlength=n_desa) * km2_px,
              "tak_tahu_km2": np.bincount(d[~tahu], minlength=n_desa) * km2_px,
              "jumlah_dalam": np.bincount(d[basah], weights=v[basah], minlength=n_desa)}
     batas = [0.0] + KELAS_DALAM + [1e9]
@@ -187,7 +196,7 @@ def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, ceta
             stage = stage_alur(med["alur90"], tancap, dh, G["radius_alur_km"])
         else:
             stage = np.where(med["alur90"].ravel(), np.float32(seragam), np.nan)
-        dalam = petakan(med, stage)
+        dalam = petakan(med, stage, G.get("air_tetap_pct", 50))
         png(dalam, os.path.join(folder, kunci + ".png"))
         hs, kelas, km2_px = statistik_desa(dalam, med["desa30"], n_desa, lat_tengah)
         desa = {}
@@ -197,16 +206,23 @@ def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, ceta
                     "km2": round(float(hs["km2"][i]), 3),
                     "dalam_rata_m": round(float(hs["jumlah_dalam"][i] / max(hs["km2"][i] / km2_px, 1)), 2) if hs["km2"][i] > 0 else None,
                     "kelas_km2": [round(float(k[i]), 3) for k in kelas],
-                    "tak_tahu_km2": round(float(hs["tak_tahu_km2"][i]), 3)}
+                    "tak_tahu_km2": round(float(hs["tak_tahu_km2"][i]), 3),
+                    "air_tetap_km2": round(float(hs["air_tetap_km2"][i]), 3)}
         if pl is not None:
             eko_desa, eko_total = ekonomi(dalam, pl, leg, med["desa30"], n_desa, cfg["ekonomi"], km2_px)
             for i, f in enumerate(gj_desa["features"]):
                 if eko_desa[i]:
                     desa.setdefault(f["properties"]["kode"], {"km2": 0.0})["usaha"] = eko_desa[i]
         tahu = ~np.isnan(dalam)
+        basah = tahu & (dalam > 0)
+        dalam_wil = med["desa30"] >= 0                     # di dalam Banjarbakula
+        rendah = basah & dalam_wil & (med["hand_cm"] <= G.get("hand_rendah_cm", 10))
         keluar["skenario"][kunci] = {"label": label, "tersedia": True, "png": "api/genangan/%s.png" % kunci,
                                      "ekonomi": eko_total if pl is not None else None,
-                                     "km2": round(float(np.sum(tahu & (dalam > 0)) * km2_px), 2),
-                                     "tak_tahu_km2": round(float(np.sum(~tahu) * km2_px), 2), "desa": desa}
+                                     "km2": round(float(np.sum(basah & dalam_wil) * km2_px), 2),
+                                     "tak_tahu_km2": round(float(np.sum(~tahu & dalam_wil) * km2_px), 2),
+                                     "air_tetap_km2": round(float(np.sum(tahu & (dalam < 0) & dalam_wil) * km2_px), 2),
+                                     "hand_rendah_km2": round(float(np.sum(rendah) * km2_px), 2),
+                                     "km2_bingkai": round(float(np.sum(basah) * km2_px), 2), "desa": desa}
         cetak("genangan %s: %.1f km² tergenang" % (kunci, keluar["skenario"][kunci]["km2"]))
     return keluar

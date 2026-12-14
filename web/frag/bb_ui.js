@@ -317,8 +317,10 @@
       `<tr><td><b>Jumlah</b></td><td></td><td class="n"><b>${rupiah(Object.values(eko).reduce((a, e) => a + e.rp, 0))}</b></td></tr></tbody></table><p class="note">${G.lahan.catatan} Sumber lahan: ${G.lahan.sumber}.</p>`
       : `<p class="note">${G.lahan ? G.lahan.catatan : ''}</p>`;
     el.innerHTML = `<h3 style="margin-top:2px">${sk.label}</h3>
-      <div class="kv"><div><b>${bbFmt(sk.km2, 1)} km²</b><span>Tergenang</span></div><div><b>${bbFmt(sk.tak_tahu_km2, 1)} km²</b><span>Tidak diketahui</span></div>
+      <div class="kv"><div><b>${bbFmt(sk.km2, 1)} km²</b><span>Tergenang (di Banjarbakula)</span></div><div><b>${bbFmt(sk.tak_tahu_km2, 1)} km²</b><span>Tidak diketahui</span></div>
       <div><b>${eko ? rupiah(Object.values(eko).reduce((a, e) => a + e.rp, 0)) : '–'}</b><span>Taksiran kerugian</span></div></div>
+      ${sk.hand_rendah_km2 ? `<p class="note">${bbFmt(sk.hand_rendah_km2, 1)} km² di antaranya lahan yang hampir setinggi muka sungai (HAND ≤ 0,1 m — rawa/pasang surut, di bawah ketelitian DEM): rawan tergenang sejak kenaikan kecil, sebagian memang sudah basah sehari-hari.</p>` : ''}
+      ${sk.air_tetap_km2 !== undefined ? `<p class="note">Air tetap (badan sungai, waduk, kolam; frekuensi air JRC ≥ 50 %) ${bbFmt(sk.air_tetap_km2, 1)} km² tidak dihitung sebagai genangan.</p>` : ''}
       <h3>Kerugian lahan usaha masyarakat</h3>${ekoHtml}
       <h3>Per kecamatan</h3><table><thead><tr><th>Kecamatan</th><th class="n">km²</th><th class="n">ha usaha</th><th class="n">Kerugian</th></tr></thead><tbody>` +
       kec.map(o => `<tr data-rk="${kunciKec(o.f.properties)}" style="cursor:pointer"><td>${titleCase(o.f.properties.kec)}<br><span class="note">${titleCase(o.f.properties.kab)}</span></td><td class="n">${bbFmt(o.km2, 2)}</td><td class="n">${eko ? bbFmt(o.ha, 1) : '–'}</td><td class="n">${eko ? rupiah(o.rp) : '–'}</td></tr>`).join('') +
