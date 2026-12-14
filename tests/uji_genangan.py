@@ -85,4 +85,16 @@ sA, s0 = outA['skenario']['s050'], out['skenario']['s050']
 cek('A1 air tetap dikeluarkan dari luas tergenang', sA['km2'] < s0['km2'] and sA['air_tetap_km2'] > 0, True)
 cek('A2 luas air tetap + tergenang = luas lama', abs(sA['km2'] + sA['air_tetap_km2'] - s0['km2']) < 1e-6 + 0.01, True)
 cek('A3 HAND rendah dilaporkan', s0['hand_rendah_km2'] > 0 and s0['hand_rendah_km2'] <= s0['km2'], True)
+# Uji 2021: acuan = |kolom − 91| < 25 px (HAND < 50 cm) -> kenaikan terbaik 0,5 m, CSI ~1
+medU = dict(med); acu = np.zeros(desa30.shape, np.uint8)
+kol = np.arange(desa30.shape[1])[None, :].repeat(desa30.shape[0], 0)
+acu[np.abs(kol - 91) < 25] = 1; acu[:, :5] = 255; medU['acuan21'] = acu
+outU = genangan.hitung(medU, g, cfg, tma, titik, tempfile.mkdtemp(), gj, sekarang=skr, cetak=lambda *a: None)
+u = outU['uji_2021']
+print('   ', u['terbaik'])
+cek('U1 kenaikan terbaik = 0,5 m', u['terbaik']['dh_m'], 0.5)
+cek('U2 CSI terbaik >= 0,9', u['terbaik']['CSI'] >= 0.9, True)
+cek('U3 skenario s100 FAR > s050 FAR', u['skenario']['s100']['FAR'] > u['skenario']['s050']['FAR'], True)
+cek('U4 per kabupaten ada', len(u['per_kab']) >= 1, True)
+cek('U5 tanpa acuan -> tidak ada uji', 'uji_2021' in out, False)
 print(ok, 'lulus,', gagal, 'gagal (dengan ekonomi)')

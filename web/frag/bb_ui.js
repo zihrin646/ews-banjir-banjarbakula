@@ -298,6 +298,18 @@
     } else h += `<p class="note">${S.gen.lahan && S.gen.lahan.sumber ? 'Tidak ada lahan usaha tergenang.' : 'Kerugian ekonomi menunggu peta penutupan lahan KLHK.'}</p>`;
     return h;
   }
+  function ujiHtml(G) {
+    const u = G.uji_2021; if (!u) return '';
+    const p = x => x === null || x === undefined ? '–' : bbFmt(x * 100, 0) + ' %';
+    const t = u.terbaik, tr = u.terbaik_tanpa_rendah;
+    const baris = Object.entries(u.skenario).map(([k, m]) => `<tr><td>+${bbFmt(parseInt(k.slice(1)) / 100, 1)} m</td><td class="n">${bbFmt(m.hit_km2 + m.fa_km2, 0)}</td><td class="n">${p(m.POD)}</td><td class="n">${p(m.FAR)}</td><td class="n">${bbFmt(m.CSI, 2)}</td></tr>`).join('');
+    const kab = u.per_kab.filter(k => k.acuan_km2 > 0 || k.prediksi_km2 > 0).map(k => `<tr><td>${titleCase(k.kab)}</td><td class="n">${bbFmt(k.acuan_km2, 1)}</td><td class="n">${bbFmt(k.prediksi_km2, 1)}</td><td class="n">${p(k.POD)}</td></tr>`).join('');
+    return `<h3>Uji terhadap banjir ${u.periode}</h3>
+      <p class="note">Acuan: genangan terdeteksi Sentinel-1 ${bbFmt(u.acuan_km2, 1)} km² di Banjarbakula (lahan landai, di luar air tetap). <b>POD</b> = bagian banjir nyata yang tertangkap; <b>FAR</b> = bagian prediksi yang ternyata kering; <b>CSI</b> = skor gabungan (1 = sempurna).</p>
+      <table><thead><tr><th>Skenario</th><th class="n">Prediksi km²</th><th class="n">POD</th><th class="n">FAR</th><th class="n">CSI</th></tr></thead><tbody>${baris}</tbody></table>
+      <p class="note">Kenaikan seragam paling cocok: <b>+${bbFmt(t.dh_m, 1)} m</b> (CSI ${bbFmt(t.CSI, 2)}, POD ${p(t.POD)}, FAR ${p(t.FAR)}). Bila lahan HAND ≤ 0,1 m tidak ikut diprediksi: +${bbFmt(tr.dh_m, 1)} m, CSI ${bbFmt(tr.CSI, 2)}. Sentinel-1 tidak melihat air di bawah tajuk pohon dan di antara bangunan, jadi sebagian "FAR" bisa jadi genangan yang tidak terdeteksi satelit.</p>
+      <table><thead><tr><th>Kabupaten/kota</th><th class="n">Acuan km²</th><th class="n">Prediksi km²</th><th class="n">POD</th></tr></thead><tbody>${kab}</tbody></table>`;
+  }
   function gambarDampak() {
     const el = $('bbPaneDampak'); if (!el) return;
     if (!S.gen) { el.innerHTML = '<p class="note">Genangan dari muka air sungai belum dihitung server. Jalankan workflow mode <b>semua</b> sekali untuk membangun cache medan (FABDEM).</p>'; return; }
@@ -305,7 +317,7 @@
     const pos = (G.pos || []).map(r => `<tr><td>${r.nama || r.uid}</td><td>${r.status}</td><td class="n">${r.dh === null ? '–' : '+' + bbFmt(r.dh, 2) + ' m'}</td></tr>`).join('');
     const metode = `<p class="note"><b>Metode.</b> ${G.metode}. Pos AWLR hanya mencatat tinggi relatif, jadi yang dipakai <i>kenaikan</i> muka air di atas batas normal tiap pos; nilainya diteruskan sepanjang alur sungai (≤ 20 km dari pos) lalu ke lahan yang HAND-nya (tinggi di atas alur tempat air mengalir) lebih rendah. Pos tanpa bacaan segar tidak dipakai, dan alurnya ditandai tidak diketahui (tidak diwarnai). ${G.sumber || ''}</p>`;
     if (!sk) { el.innerHTML = `<p class="note">Pilih skenario di kotak <b>Genangan dari AWLR + FABDEM</b> pada peta.${G.skenario.aktual && !G.skenario.aktual.tersedia ? ' TMA terkini: ' + G.skenario.aktual.alasan + '.' : ''}</p>
-      <h3>Status pos AWLR</h3><table><thead><tr><th>Pos</th><th>Status</th><th class="n">Δh</th></tr></thead><tbody>${pos}</tbody></table>${metode}`; return; }
+      <h3>Status pos AWLR</h3><table><thead><tr><th>Pos</th><th>Status</th><th class="n">Δh</th></tr></thead><tbody>${pos}</tbody></table>${ujiHtml(G)}${metode}`; return; }
     const perKec = {};
     Object.entries(sk.desa).forEach(([kode, v]) => { const f = fiturDesa[kode]; if (!f) return;
       const k = f.properties.kab + '|' + f.properties.kec, o = perKec[k] || (perKec[k] = { km2: 0, rp: 0, ha: 0, f });
@@ -324,7 +336,7 @@
       <h3>Kerugian lahan usaha masyarakat</h3>${ekoHtml}
       <h3>Per kecamatan</h3><table><thead><tr><th>Kecamatan</th><th class="n">km²</th><th class="n">ha usaha</th><th class="n">Kerugian</th></tr></thead><tbody>` +
       kec.map(o => `<tr data-rk="${kunciKec(o.f.properties)}" style="cursor:pointer"><td>${titleCase(o.f.properties.kec)}<br><span class="note">${titleCase(o.f.properties.kab)}</span></td><td class="n">${bbFmt(o.km2, 2)}</td><td class="n">${eko ? bbFmt(o.ha, 1) : '–'}</td><td class="n">${eko ? rupiah(o.rp) : '–'}</td></tr>`).join('') +
-      `</tbody></table><h3>Status pos AWLR</h3><table><thead><tr><th>Pos</th><th>Status</th><th class="n">Δh</th></tr></thead><tbody>${pos}</tbody></table>${metode}`;
+      `</tbody></table><h3>Status pos AWLR</h3><table><thead><tr><th>Pos</th><th>Status</th><th class="n">Δh</th></tr></thead><tbody>${pos}</tbody></table>${ujiHtml(G)}${metode}`;
     el.querySelectorAll('tr[data-rk]').forEach(tr => tr.onclick = () => pilihKec(tr.dataset.rk));
   }
   /* ---------------- RIWAYAT BANJIR (Sentinel-1 2017–kini vs hujan IMERG 7 hari) */

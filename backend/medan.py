@@ -19,6 +19,8 @@ Isi cache (npz):
   upa90     float32[H90,W90]  luas tangkapan hulu (km²) — untuk menancapkan pos
   desa30    int16  [H30,W30]  indeks desa (urutan desa_ee.geojson), -1 = di luar
   air30     uint8  [H30,W30]  frekuensi air permukaan JRC GSW 1984–2021 (%) — sungai, waduk, kolam tetap
+  acuan21   uint8  [H30,W30]  acuan banjir Jan 2021 dari Sentinel-1: 0 kering, 1 banjir, 255 di luar ranah uji
+                              (lereng >= slope_max atau air tetap) — sama dengan acuan validasi.py
   meta      json   asal grid, resolusi, versi
 """
 import json
@@ -31,7 +33,7 @@ import numpy as np
 from ee_umum import muat_geojson
 
 NODATA = 32767
-VERSI = "medan-2"
+VERSI = "medan-3"
 RES30 = 1.0 / 3600.0      # 1 detik busur
 RES90 = 3.0 / 3600.0      # 3 detik busur (grid MERIT)
 
@@ -188,6 +190,38 @@ def rasterkan_desa(gj, g):
     return np.array(img, dtype=np.int32).astype(np.int16)
 
 
+# ============================================================ acuan banjir 2021 (Sentinel-1)
+def citra_acuan_2021(ee, cfg, g):
+    """Citra uint8 acuan banjir Kalsel 13–26 Jan 2021 — resep SAMA dengan validasi.bangun()
+    (selisih VH kejadian − musim kering per orbit relatif, ambang drop & absolut, buang air
+    tetap JRC, lereng >= slope_max, gugus < conn_min piksel). 255 = di luar ranah uji."""
+    V, S = cfg["validasi"], cfg["sar"]
+    kotak = ee.Geometry.Rectangle([g["barat"], g["selatan"], g["timur"], g["utara"]])
+    slope = ee.Terrain.slope(ee.Image("USGS/SRTMGL1_003"))
+    gsw = ee.Image("JRC/GSW1_4/GlobalSurfaceWater").select("occurrence").unmask(0)
+    basis = ee.ImageCollection("COPERNICUS/S1_GRD").filterBounds(kotak) \
+        .filter(ee.Filter.eq("instrumentMode", "IW")) \
+        .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH")).select("VH")
+    after = basis.filterDate(*V["event"])
+    before = basis.filterDate(*V["baseline"])
+    orbit = after.aggregate_array("relativeOrbitNumber_start").distinct() \
+        .filter(ee.Filter.inList("item", before.aggregate_array("relativeOrbitNumber_start").distinct()))
+
+    def per_orbit(orb):
+        aft = after.filter(ee.Filter.eq("relativeOrbitNumber_start", orb))
+        lintas = aft.first().get("orbitProperties_pass")
+        bef = before.filter(ee.Filter.eq("relativeOrbitNumber_start", orb)) \
+            .filter(ee.Filter.eq("orbitProperties_pass", lintas))
+        bdb = bef.median().focalMean(50, "circle", "meters")
+        adb = aft.median().focalMean(50, "circle", "meters")
+        return adb.subtract(bdb).lt(-S["drop_db"]).And(adb.lt(S["abs_db"])).rename("banjir").toByte()
+
+    domain = slope.lt(S["slope_max"]).And(gsw.gt(S["gsw_perm"]).Not())
+    acuan = ee.ImageCollection(orbit.map(per_orbit)).max().unmask(0).And(domain).selfMask()
+    acuan = acuan.updateMask(acuan.connectedPixelCount(S["conn_min"] + 17, True).gte(S["conn_min"]))
+    return ee.Image(255).where(domain, acuan.unmask(0).gt(0)).toUint8()
+
+
 # ============================================================ langkah build
 def bangun(ee, cfg, jalur, cetak=print):
     M = cfg["medan"]
@@ -203,6 +237,13 @@ def bangun(ee, cfg, jalur, cetak=print):
     z30[z30 <= -9000] = np.nan
     gsw = ee.Image("JRC/GSW1_4/GlobalSurfaceWater").select("occurrence").unmask(0).toUint8()
     air30 = unduh(ee, gsw, g, RES30, dtype="uint8", cetak=cetak)
+    acuan21 = None
+    if "validasi" in cfg and "sar" in cfg:
+        try:                                  # acuan uji 2021 tidak boleh menggagalkan cache medan
+            acuan21 = unduh(ee, citra_acuan_2021(ee, cfg, g), g, RES30, petak=750, dtype="uint8", cetak=cetak)
+            cetak("medan: acuan Sentinel-1 Jan 2021 — %.1f %% piksel banjir" % (100.0 * float(np.mean(acuan21 == 1))))
+        except Exception as e:
+            cetak("medan: acuan Sentinel-1 2021 GAGAL, uji dilewati:", str(e)[:300])
     cetak("medan: unduh selesai (%.0f s)" % (time.time() - t0))
     alur90 = upa90 >= M["upa_min_km2"]
     drain90 = alur_tujuan(hilir(dir90), alur90)
@@ -214,7 +255,8 @@ def bangun(ee, cfg, jalur, cetak=print):
                 sah_pct=round(100.0 * float(np.mean(hand_cm != NODATA)), 1))
     os.makedirs(os.path.dirname(jalur) or ".", exist_ok=True)
     np.savez_compressed(jalur + ".tmp.npz", hand_cm=hand_cm, drain90=drain90, alur90=alur90,
-                        upa90=upa90.astype(np.float32), desa30=desa30, air30=air30, meta=json.dumps(meta))
+                        upa90=upa90.astype(np.float32), desa30=desa30, air30=air30,
+                        **({"acuan21": acuan21} if acuan21 is not None else {}), meta=json.dumps(meta))
     os.replace(jalur + ".tmp.npz", jalur)
     cetak("medan: tersimpan %s (%.1f MB, %.0f s, HAND sah %.1f %%)" % (jalur, os.path.getsize(jalur) / 1e6,
                                                                      time.time() - t0, meta["sah_pct"]))

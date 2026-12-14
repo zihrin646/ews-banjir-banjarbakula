@@ -167,6 +167,71 @@ def ekonomi(dalam, pl, leg, desa30, n_desa, E, km2_px):
     return per_desa, total
 
 
+# ============================================================ uji terhadap banjir Jan 2021 (Sentinel-1)
+def _metrik(hit, miss, fa):
+    pod = hit / (hit + miss) if hit + miss else None
+    far = fa / (hit + fa) if hit + fa else None
+    csi = hit / (hit + miss + fa) if hit + miss + fa else None
+    r = lambda x: None if x is None else round(float(x), 3)
+    return {"hit_km2": round(float(hit), 1), "miss_km2": round(float(miss), 1), "fa_km2": round(float(fa), 1),
+            "POD": r(pod), "FAR": r(far), "CSI": r(csi)}
+
+
+def uji_2021(med, km2_px, kab_idx, kab_nama, G, rendah_cm):
+    """Bandingkan skenario kenaikan seragam dengan acuan Sentinel-1 13–26 Jan 2021.
+    Ranah uji = di dalam Banjarbakula, lereng < slope_max, bukan air tetap (sama dengan validasi.py).
+    Prediksi kenaikan seragam s: piksel diketahui (punya alur tujuan) dengan HAND < s. Karena itu
+    seluruh kurva s = 0..maks cukup dihitung dari histogram HAND (cm) — tanpa memetakan ulang."""
+    if "acuan21" not in med:
+        return None
+    ac = med["acuan21"]; hand = med["hand_cm"]; desa = med["desa30"]
+    H30, W30 = hand.shape; w90 = med["alur90"].shape[1]
+    r = (np.arange(H30) // 3)[:, None]; c = (np.arange(W30) // 3)[None, :]
+    tahu = (med["drain90"][r * w90 + c] >= 0) & (hand != NODATA)
+    ranah = (desa >= 0) & (ac != 255)
+    if "air30" in med:
+        ranah &= med["air30"] < G.get("air_tetap_pct", 50)
+    banjir = ranah & (ac == 1)
+    maks = int(round(G.get("uji_maks_m", 5.0) * 100))
+    hc = np.clip(hand, 0, maks + 1).astype(np.int64)
+
+    def kurva(ekstra):
+        m = ranah & tahu & ekstra
+        nb = np.bincount(hc[m & banjir], minlength=maks + 2)       # piksel banjir per HAND (cm)
+        nk = np.bincount(hc[m & ~banjir], minlength=maks + 2)
+        return np.cumsum(nb), np.cumsum(nk)       # [k] = piksel dengan HAND <= k cm
+
+    total_banjir = float(np.sum(banjir))
+    semua = kurva(np.ones_like(ranah))
+    tanpa_rendah = kurva(hand > rendah_cm)
+
+    def pada(cb, s_m):
+        k = int(round(s_m * 100)) - 1                              # HAND < s  <=>  HAND <= s − 1 cm
+        hit = cb[0][k] if k >= 0 else 0; fa = cb[1][k] if k >= 0 else 0
+        miss = total_banjir - hit
+        return _metrik(hit * km2_px, miss * km2_px, fa * km2_px)
+
+    langkah = [round(float(x), 2) for x in np.arange(0.1, G.get("uji_maks_m", 5.0) + 1e-9, 0.1)]
+    kurva_out = [dict(dh_m=s, **pada(semua, s)) for s in langkah]
+    kurva_tr = [dict(dh_m=s, **pada(tanpa_rendah, s)) for s in langkah]
+    terbaik = max(kurva_out, key=lambda x: x["CSI"] or 0)
+    terbaik_tr = max(kurva_tr, key=lambda x: x["CSI"] or 0)
+    skenario = {"s%03d" % round(s * 100): pada(semua, s) for s in G["skenario_m"]}
+    # per kabupaten: luas acuan vs prediksi pada kenaikan terbaik
+    pred = ranah & tahu & (hand < int(round(terbaik["dh_m"] * 100)))
+    kk = kab_idx[np.clip(desa, 0, None)]
+    nk = len(kab_nama)
+    f = lambda m: np.bincount(kk[m], minlength=nk) * km2_px
+    ac_k, hit_k, pr_k = f(banjir), f(banjir & pred), f(pred)
+    per_kab = [{"kab": kab_nama[i], "acuan_km2": round(float(ac_k[i]), 1), "prediksi_km2": round(float(pr_k[i]), 1),
+                **_metrik(hit_k[i], ac_k[i] - hit_k[i], pr_k[i] - hit_k[i])} for i in range(nk)]
+    return {"periode": "13–26 Jan 2021", "acuan_km2": round(total_banjir * km2_px, 1),
+            "ranah_km2": round(float(np.sum(ranah)) * km2_px, 1),
+            "tak_tahu_dalam_banjir_km2": round(float(np.sum(banjir & ~tahu)) * km2_px, 1),
+            "skenario": skenario, "terbaik": terbaik, "terbaik_tanpa_rendah": terbaik_tr,
+            "per_kab": per_kab, "kurva": kurva_out, "kurva_tanpa_rendah": kurva_tr}
+
+
 def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, cetak=print, pl=None, leg=None):
     G = cfg["genangan"]
     sekarang = sekarang or dt.datetime.now(dt.timezone.utc)
@@ -225,4 +290,13 @@ def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, ceta
                                      "hand_rendah_km2": round(float(np.sum(rendah) * km2_px), 2),
                                      "km2_bingkai": round(float(np.sum(basah) * km2_px), 2), "desa": desa}
         cetak("genangan %s: %.1f km² tergenang" % (kunci, keluar["skenario"][kunci]["km2"]))
+    kab_nama = sorted({f["properties"].get("kab", "?") for f in gj_desa["features"]})
+    kab_idx = np.array([kab_nama.index(f["properties"].get("kab", "?")) for f in gj_desa["features"]], dtype=np.int64)
+    km2_px = (RES30 * 111.32) * (RES30 * 111.32 * np.cos(np.radians(lat_tengah)))
+    u = uji_2021(med, km2_px, kab_idx, kab_nama, G, G.get("hand_rendah_cm", 10))
+    if u is not None:
+        keluar["uji_2021"] = u
+        t, tr = u["terbaik"], u["terbaik_tanpa_rendah"]
+        cetak("uji 2021: acuan %.1f km²; terbaik +%.1f m CSI %.3f (POD %.2f FAR %.2f); tanpa HAND rendah +%.1f m CSI %.3f"
+              % (u["acuan_km2"], t["dh_m"], t["CSI"] or 0, t["POD"] or 0, t["FAR"] or 0, tr["dh_m"], tr["CSI"] or 0))
     return keluar
