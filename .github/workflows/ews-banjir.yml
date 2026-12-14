@@ -17,9 +17,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "tma = TMA saja · harian = hujan + SAR + TMA · zona = zona HAND/GFI per desa · validasi = kalibrasi Jan 2021 · semua"
+        description: "tma = TMA saja · harian = hujan + SAR + TMA · zona = zona HAND/GFI per desa · validasi = kalibrasi Jan 2021 · riwayat · medan = bangun ulang FABDEM/HAND · semua"
         type: choice
-        options: [harian, tma, zona, validasi, semua]
+        options: [harian, tma, zona, validasi, riwayat, medan, semua]
         default: harian
 
 permissions:
@@ -38,6 +38,7 @@ jobs:
       EE_PROJECT: indekskar
       MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event_name == 'push' && 'tma' || 'harian') }}
       OUT_DIR: ${{ github.workspace }}/site
+      MEDAN_CACHE: ${{ github.workspace }}/cache/medan.npz
     steps:
       - name: Ambil kode
         uses: actions/checkout@v4
@@ -54,6 +55,11 @@ jobs:
           rm -rf site/.git
           mkdir -p site/api
 
+      - name: Ambil cache medan (FABDEM 30 m + HAND; dibangun sekali oleh mode semua/medan)
+        uses: actions/cache@v4
+        with:
+          path: cache/medan.npz
+          key: medan-v1-${{ hashFiles('backend/medan.py', 'backend/data/kecamatan_ee.geojson', 'backend/data/desa_ee.geojson') }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
