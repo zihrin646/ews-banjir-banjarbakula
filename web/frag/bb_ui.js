@@ -264,10 +264,16 @@
   const rupiah = v => v === null || v === undefined ? '–' : v >= 1e9 ? 'Rp' + bbFmt(v / 1e9, 2) + ' M' : v >= 1e6 ? 'Rp' + bbFmt(v / 1e6, 1) + ' jt' : 'Rp' + bbFmt(v);
   const NAMA_USAHA = { sawah: 'Sawah', kebun: 'Kebun/perkebunan', ladang: 'Pertanian lahan kering', tambak: 'Tambak', permukiman: 'Permukiman' };
   const genAktif = () => S.gen && S.genSk !== 'mati' && S.gen.skenario[S.genSk] && S.gen.skenario[S.genSk].tersedia ? S.gen.skenario[S.genSk] : null;
+  function skTerbaik() {          // skenario simulasi yang paling mirip banjir Jan 2021 (uji Sentinel-1)
+    const u = S.gen && S.gen.uji_2021; if (!u || !u.terbaik) return null;
+    const k = 's' + String(Math.round(u.terbaik.dh_m * 100)).padStart(3, '0');
+    return S.gen.skenario[k] ? k : null;
+  }
   function isiKendaliGen() {
     const el = $('bbGenSel'); if (!el || !S.gen) return;
+    const kb = skTerbaik();
     el.innerHTML = '<option value="mati">— mati —</option>' + Object.entries(S.gen.skenario).map(([k, v]) =>
-      `<option value="${k}"${v.tersedia ? '' : ' disabled'}>${k === 'aktual' ? 'TMA terkini' : v.label.replace('Simulasi: semua sungai ', 'Simulasi: sungai ')}${v.tersedia ? '' : ' (tidak ada TMA segar)'}</option>`).join('');
+      `<option value="${k}"${v.tersedia ? '' : ' disabled'}>${k === 'aktual' ? 'TMA terkini' : v.label.replace('Simulasi: semua sungai ', 'Simulasi: sungai ')}${v.tersedia ? '' : ' (tidak ada TMA segar)'}${k === kb ? ' ★ paling mirip banjir 2021' : ''}</option>`).join('');
     el.value = S.genSk;
     el.onchange = () => { S.genSk = el.value; gambarGen(); gambarDampak(); if (S.desaPilih) gambarDetailDesa(); };
   }
@@ -302,7 +308,8 @@
     const u = G.uji_2021; if (!u) return '';
     const p = x => x === null || x === undefined ? '–' : bbFmt(x * 100, 0) + ' %';
     const t = u.terbaik, tr = u.terbaik_tanpa_rendah;
-    const baris = Object.entries(u.skenario).map(([k, m]) => `<tr><td>+${bbFmt(parseInt(k.slice(1)) / 100, 1)} m</td><td class="n">${bbFmt(m.hit_km2 + m.fa_km2, 0)}</td><td class="n">${p(m.POD)}</td><td class="n">${p(m.FAR)}</td><td class="n">${bbFmt(m.CSI, 2)}</td></tr>`).join('');
+    const kb = skTerbaik();
+    const baris = Object.entries(u.skenario).map(([k, m]) => `<tr${k === kb ? ' style="font-weight:600"' : ''}><td>+${bbFmt(parseInt(k.slice(1)) / 100, 1)} m${k === kb ? ' ★' : ''}</td><td class="n">${bbFmt(m.hit_km2 + m.fa_km2, 0)}</td><td class="n">${p(m.POD)}</td><td class="n">${p(m.FAR)}</td><td class="n">${bbFmt(m.CSI, 2)}</td></tr>`).join('');
     const kab = u.per_kab.filter(k => k.acuan_km2 > 0 || k.prediksi_km2 > 0).map(k => `<tr><td>${titleCase(k.kab)}</td><td class="n">${bbFmt(k.acuan_km2, 1)}</td><td class="n">${bbFmt(k.prediksi_km2, 1)}</td><td class="n">${p(k.POD)}</td></tr>`).join('');
     return `<h3>Uji terhadap banjir ${u.periode}</h3>
       <p class="note">Acuan: genangan terdeteksi Sentinel-1 ${bbFmt(u.acuan_km2, 1)} km² di Banjarbakula (lahan landai, di luar air tetap). <b>POD</b> = bagian banjir nyata yang tertangkap; <b>FAR</b> = bagian prediksi yang ternyata kering; <b>CSI</b> = skor gabungan (1 = sempurna).</p>
@@ -328,10 +335,12 @@
       Object.entries(eko).map(([n, e]) => `<tr><td>${NAMA_USAHA[n] || n}<br><span class="note">${e.dasar}; ${e.satuan}</span></td><td class="n">${bbFmt(e.ha, 1)}</td><td class="n">${rupiah(e.rp)}</td></tr>`).join('') +
       `<tr><td><b>Jumlah</b></td><td></td><td class="n"><b>${rupiah(Object.values(eko).reduce((a, e) => a + e.rp, 0))}</b></td></tr></tbody></table><p class="note">${G.lahan.catatan} Sumber lahan: ${G.lahan.sumber}.</p>`
       : `<p class="note">${G.lahan ? G.lahan.catatan : ''}</p>`;
+    const kb = skTerbaik(), ub = kb && G.skenario[kb] === sk ? G.uji_2021.terbaik : null;
     el.innerHTML = `<h3 style="margin-top:2px">${sk.label}</h3>
+      ${ub ? `<p class="note">★ Skenario ini paling mirip pola banjir ${G.uji_2021.periode}: menangkap ${bbFmt(ub.POD * 100, 0)} % genangan yang terdeteksi Sentinel-1 (CSI ${bbFmt(ub.CSI, 2)}). Baca sebagai wilayah <b>rawan tergenang</b> bila sungai naik, bukan batas genangan yang pasti.</p>` : ''}
       <div class="kv"><div><b>${bbFmt(sk.km2, 1)} km²</b><span>Tergenang (di Banjarbakula)</span></div><div><b>${bbFmt(sk.tak_tahu_km2, 1)} km²</b><span>Tidak diketahui</span></div>
       <div><b>${eko ? rupiah(Object.values(eko).reduce((a, e) => a + e.rp, 0)) : '–'}</b><span>Taksiran kerugian</span></div></div>
-      ${sk.hand_rendah_km2 ? `<p class="note">${bbFmt(sk.hand_rendah_km2, 1)} km² di antaranya lahan yang hampir setinggi muka sungai (HAND ≤ 0,1 m — rawa/pasang surut, di bawah ketelitian DEM): rawan tergenang sejak kenaikan kecil, sebagian memang sudah basah sehari-hari.</p>` : ''}
+      ${sk.hand_rendah_km2 ? `<p class="note">${bbFmt(sk.hand_rendah_km2, 1)} km² di antaranya lahan yang hampir setinggi muka sungai (HAND ≤ 0,1 m — rawa/pasang surut, di bawah ketelitian DEM): rawan tergenang sejak kenaikan kecil.${G.uji_2021 && G.uji_2021.terbaik_tanpa_rendah ? ` Uji banjir ${G.uji_2021.periode} membuktikan lahan seperti ini banyak yang benar-benar tergenang — bila diabaikan, ketepatan peta turun (CSI ${bbFmt(G.uji_2021.terbaik.CSI, 2)} → ${bbFmt(G.uji_2021.terbaik_tanpa_rendah.CSI, 2)}).` : ''}</p>` : ''}
       ${sk.air_tetap_km2 !== undefined ? `<p class="note">Air tetap (badan sungai, waduk, kolam; frekuensi air JRC ≥ 50 %) ${bbFmt(sk.air_tetap_km2, 1)} km² tidak dihitung sebagai genangan.</p>` : ''}
       <h3>Kerugian lahan usaha masyarakat</h3>${ekoHtml}
       <h3>Per kecamatan</h3><table><thead><tr><th>Kecamatan</th><th class="n">km²</th><th class="n">ha usaha</th><th class="n">Kerugian</th></tr></thead><tbody>` +
