@@ -361,6 +361,23 @@ function bbTabelZona(desa, zona) {
     return r;
   });
 }
+/* Perkiraan struktur umur & jenis kelamin untuk desa TANPA data Dukcapil rinci:
+   proporsi WorldPop 2020 (kolom wp_* CSV zona) × jumlah jiwa desa (GHSL 2020; bila GHSL kosong,
+   jumlah WorldPop sendiri). null bila kolom WorldPop belum ada/0 — bukan 0. */
+function bbProfilPerkiraan(zona) {
+  if (!zona) return null;
+  const t = bbNum(zona.wp_total);
+  if (!t) return null;
+  const jiwa = bbNum(zona.pop_ghsl) !== null ? bbNum(zona.pop_ghsl) : t;
+  const f = k => { const v = bbNum(zona[k]); return v === null ? null : v / t; };
+  const o = { jiwa: Math.round(jiwa), sumber: 'WorldPop 2020 × GHSL 2020' };
+  [['lk', 'wp_lk'], ['pr', 'wp_pr'], ['b04', 'wp_b04'], ['a514', 'wp_a514'], ['l65', 'wp_l65']].forEach(([a, b]) => {
+    const p = f(b); o['p' + a] = p; o[a] = p === null ? null : Math.round(p * jiwa);
+  });
+  o.rentan = o.b04 !== null && o.l65 !== null ? o.b04 + o.l65 : null;
+  o.pRentan = o.pb04 !== null && o.pl65 !== null ? o.pb04 + o.pl65 : null;
+  return o;
+}
 /* Profil masyarakat (Dukcapil 2020 sem. 1). Pembagi 0 -> null, bukan 0. */
 function bbProfilDesa(p) {
   const bagi = (a, b) => (a === null || a === undefined || !b) ? null : a / b;
@@ -390,6 +407,8 @@ function bbPesanDesa(p, ringkas, ctx) {
   else L.push(`Status: ${d.status}`);
   if (p.pend !== null && p.pend !== undefined)
     L.push(`Penduduk ${bbFmt(p.pend)} jiwa (${bbFmt(p.kk)} KK); balita+lansia ±${bbFmt(pr.rentan)} jiwa perlu didahulukan.`);
+  else if (ctx.umur && ctx.umur.rentan !== null)
+    L.push(`Perkiraan penduduk ±${bbFmt(ctx.umur.jiwa)} jiwa; balita+lansia ±${bbFmt(ctx.umur.rentan)} jiwa perlu didahulukan (perkiraan ${ctx.umur.sumber}).`);
   else L.push('Data penduduk rinci desa ini belum tersedia; jiwa di atas perkiraan GHSL 2020.');
   L.push('', '_Model indikatif (EWS Banjir Kalsel). Konfirmasi ke BPBD setempat._');
   return { level: lv, teks: L.join('\n') };
@@ -399,4 +418,4 @@ if (typeof module !== 'undefined') module.exports = { BB_CONFIG, BB_LEVEL, bbCsv
   bbRasio, bbTmaKecamatan, bbKelasHujan, bbPemicu, bbDampakDesa, bbHujan72, bbPesanKecamatan, bbNomorWa,
   bbTautanWa, bbPerluKirim, bbKesegaran, bbUmurJam, bbNum, titleCase,
   bbRingkasDesa, bbTabelZona, bbProfilDesa, bbPesanDesa, bbHujanSkenario, bbMarginHujan,
-  bbRiwayatBanding, bbRiwayatKalimat, bbHujan7, BB_RIW_PELUANG, bbJiwa, BB_BANJARBAKULA, bbDalamWilayah };
+  bbRiwayatBanding, bbRiwayatKalimat, bbHujan7, BB_RIW_PELUANG, bbJiwa, BB_BANJARBAKULA, bbDalamWilayah, bbProfilPerkiraan };

@@ -541,11 +541,22 @@
           <div><b>${bbFmt(p.l65)}</b><span>Lansia ≥ 65 th · ${pct(pf.pLansia)}</span></div></div>
         <p class="note">Balita + lansia: <b>${bbFmt(pf.rentan)} jiwa (${pct(pf.pRentan)})</b>. Data penyandang disabilitas dan ibu hamil tidak tersedia di sumber ini.</p>
         <h3>Mata pencaharian</h3>${pf.kerja ? batang(pf.kerja, [1, 2]) : '<p class="note">Tidak tersedia.</p>'}
-        <h3>Pendidikan</h3>${pf.pdd ? batang(pf.pdd) : '<p class="note">Tidak tersedia.</p>'}</div>` : `<div class="sec"><h3>Masyarakat</h3>
+        <h3>Pendidikan</h3>${pf.pdd ? batang(pf.pdd) : '<p class="note">Tidak tersedia.</p>'}</div>` : (() => {
+        const u = bbProfilPerkiraan(zona);
+        const tunggu = '<p class="note" style="background:#f3f4f6;padding:6px 8px">Belum tersedia untuk desa ini — menunggu data kependudukan per desa se-Kalsel dari Dukcapil (sumber yang sama dengan desa Banjarbakula). Bukan nol.</p>';
+        const rentan = u ? `<div class="kv"><div><b>±${bbFmt(u.b04)}</b><span>Balita 0–4 th · ${pct(u.pb04)}</span></div><div><b>±${bbFmt(u.a514)}</b><span>Anak 5–14 th · ${pct(u.pa514)}</span></div>
+            <div><b>±${bbFmt(u.l65)}</b><span>Lansia ≥ 65 th · ${pct(u.pl65)}</span></div></div>
+          <p class="note">Balita + lansia: <b>±${bbFmt(u.rentan)} jiwa (${pct(u.pRentan)})</b>. Perkiraan: struktur umur WorldPop 2020 × jumlah jiwa GHSL 2020 — bukan data Dukcapil. Penyandang disabilitas dan ibu hamil tidak tersedia.</p>`
+          : `<p class="note">Belum tersedia — struktur umur WorldPop dihitung server pada run mode <b>zona</b>/<b>semua</b>. Bukan nol.</p>`;
+        return `<div class="sec"><h3>Masyarakat <span class="note">(perkiraan)</span></h3>
         <div class="kv"><div><b>${popG === null ? 'tidak diketahui' : '±' + bbFmt(popG)}</b><span>Perkiraan penduduk (GHSL 2020)</span></div>
+          ${u && u.lk !== null ? `<div><b>±${bbFmt(u.lk)} / ±${bbFmt(u.pr)}</b><span>Laki-laki / perempuan (WorldPop 2020)</span></div>` : ''}
           <div><b>${bbFmt(p.luas, 2)} km²</b><span>Luas wilayah (poligon)</span></div>
           <div><b>${popG === null || !p.luas ? '–' : bbFmt(popG / p.luas)}</b><span>Kepadatan perkiraan (jiwa/km²)</span></div></div>
-        <p class="note">Data penduduk rinci (KK, kelompok umur, pendidikan, mata pencaharian) baru tersedia untuk desa di Banjarbakula. Untuk desa ini dipakai perkiraan jiwa GHSL 2020 — belum tersedia, bukan nol.</p></div>`;
+        <h3>Kelompok rentan saat evakuasi <span class="note">(perkiraan)</span></h3>${rentan}
+        <h3>Mata pencaharian</h3>${tunggu}
+        <h3>Pendidikan</h3>${tunggu}</div>`;
+      })();
     $('bbPaneDesa').innerHTML = `
       <div class="desa-h"><div><h2>${titleCase(p.desa)}</h2><div class="note">Kec. ${titleCase(p.kec)} · ${titleCase(p.kab)} · kode ${p.kode}${p.jenis === 'sengketa' ? '<br><b>Wilayah sengketa batas</b> antar-desa (BIG 2020): tidak dimasukkan ke salah satu desa.' : p.jenis === 'tak_terdefinisi' ? '<br><b>Area tak terdefinisi</b> pada peta batas desa BIG 2020.' : ''}</div></div>
         <div class="row" style="margin:0"><button class="btn wa" id="bbWaDesa">WA desa</button><button class="btn" id="bbZoomDesa">Perbesar</button></div></div>
@@ -558,7 +569,7 @@ ${masyarakatHtml}
       <div class="sec"><h3>Riwayat banjir di Kec. ${titleCase(p.kec)}</h3>${riwDesaHtml(h)}</div>
       <div class="sec"><h3>Pengamatan satelit</h3>${amatHtml}</div>
       <div class="sec"><h3>Indeks risiko proksi</h3>${risikoHtml}</div>
-      <p class="note">Batas desa: BIG (Kemendagri) Maret 2020. Penduduk rinci: Dukcapil 2020 sem. 1 (Banjarbakula); lainnya GHSL 2020. Zona: MERIT Hydro, JRC GSW, GHSL. Nilai indikatif.</p>`;
+      <p class="note">Batas desa: BIG (Kemendagri) Maret 2020. Penduduk rinci: Dukcapil 2020 sem. 1 (Banjarbakula); lainnya perkiraan GHSL 2020 & WorldPop 2020. Zona: MERIT Hydro, JRC GSW, GHSL. Nilai indikatif.</p>`;
     $('bbWaDesa').onclick = () => waDesa(p.kode);
     $('bbZoomDesa').onclick = () => peta.fitBounds(L.geoJSON(fiturDesa[p.kode]).getBounds(), { maxZoom: 15 });
   }
@@ -566,7 +577,7 @@ ${masyarakatHtml}
     const x = cariHasilDesa(kode); if (!x) return;
     const { h, d } = x, p = d.desa, zona = S.zona ? S.zona[p.kode] : undefined;
     const ps = bbPesanDesa(p, bbRingkasDesa(p, zona, h.pemicu), { metode: S.metode, waktu: waktuWita(), tma: h.tma,
-      hujan72: h.hujan, modeHujan: labelModeHujan(), uji: uji() });
+      hujan72: h.hujan, modeHujan: labelModeHujan(), uji: uji(), umur: bbProfilPerkiraan(zona) });
     bukaModal('Pesan WA — ' + titleCase(p.desa), ps.teks, ps.level, 'DESA|' + p.kode, titleCase(p.desa),
       'Kontak memakai daftar kecamatan ' + titleCase(p.kec) + '.', kunciKec(h.kec));
   }

@@ -228,5 +228,15 @@ const pdK = C.bbPesanDesa({ desa: 'X', kec: 'Y', kab: 'TAPIN', pend: null }, C.b
   { metode: 'h', waktu: 'w', tma: null, hujan72: null, modeHujan: 'p', uji: false });
 cek('K6 pesan desa tanpa pend menyebut GHSL, bukan "– jiwa"', [pdK.teks.includes('GHSL'), pdK.teks.includes('Penduduk – jiwa')], [true, false]);
 
+/* ---------- Perkiraan umur WorldPop untuk desa tanpa Dukcapil */
+const zU = Object.assign({}, zK, { pop_ghsl: 1000, wp_total: 800, wp_lk: 408, wp_pr: 392, wp_b04: 80, wp_a514: 160, wp_l65: 40 });
+const uP = C.bbProfilPerkiraan(zU);
+cek('U1 proporsi WorldPop × jiwa GHSL', [uP.jiwa, uP.b04, uP.a514, uP.l65, uP.lk, uP.rentan], [1000, 100, 200, 50, 510, 150]);
+cek('U2 tanpa kolom WorldPop -> null (bukan 0)', [C.bbProfilPerkiraan(zK), C.bbProfilPerkiraan(undefined)], [null, null]);
+cek('U3 GHSL kosong -> jumlah WorldPop', C.bbProfilPerkiraan(Object.assign({}, zU, { pop_ghsl: '' })).jiwa, 800);
+const pdU = C.bbPesanDesa({ desa: 'X', kec: 'Y', kab: 'TAPIN', pend: null }, C.bbRingkasDesa({ pend: null }, zU, pemK),
+  { metode: 'h', waktu: 'w', tma: null, hujan72: null, modeHujan: 'p', uji: false, umur: uP });
+cek('U4 pesan WA memuat balita+lansia perkiraan', pdU.teks.includes('balita+lansia ±150 jiwa'), true);
+
 console.log(`\n${lulus} lulus, ${gagal} gagal`);
 process.exit(gagal ? 1 : 0);

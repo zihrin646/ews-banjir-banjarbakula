@@ -87,6 +87,11 @@ cek("C1 kolom lengkap urut", list(r.keys()), zona.KOLOM)
 cek("C2 kode string", r["kode"], "6303011001")
 cek("C3 None -> sel kosong", (r["pop_h1"], r["pop_h2"]), ("300.0", ""))
 cek("C4 ambang", (r["gfi_ambang"], r["gfi_status"]), ("-1.200;-2.000;-3.100", "padanan_luas_HAND"))
+cek("C5 tanpa WorldPop -> kolom umur kosong (bukan 0)", [r[k] for k in zona.UMUR], [""] * 6)
+umur = {"features": [{"properties": {"kode": 6303011001, "wp_total": 900.04, "wp_lk": 460.0, "wp_pr": 440.0,
+                                     "wp_b04": 80.0, "wp_a514": 170.0, "wp_l65": 50.0}}]}
+r2 = list(csv.DictReader(io.StringIO(zona.rakit_csv(km2, pop, [-1.2, -2.0, -3.1], "padanan_luas_HAND", umur))))[0]
+cek("C6 WorldPop tergabung lewat kode", (r2["wp_total"], r2["wp_b04"], r2["wp_l65"]), ("900.0", "80.0", "50.0"))
 
 # ---------------- D. validasi.rakit + baca_validasi
 V = cfg["validasi"]
