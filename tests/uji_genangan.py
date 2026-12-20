@@ -89,7 +89,8 @@ cek('A3 HAND rendah dilaporkan', s0['hand_rendah_km2'] > 0 and s0['hand_rendah_k
 medU = dict(med); acu = np.zeros(desa30.shape, np.uint8)
 kol = np.arange(desa30.shape[1])[None, :].repeat(desa30.shape[0], 0)
 acu[np.abs(kol - 91) < 25] = 1; acu[:, :5] = 255; medU['acuan21'] = acu
-outU = genangan.hitung(medU, g, cfg, tma, titik, tempfile.mkdtemp(), gj, sekarang=skr, cetak=lambda *a: None)
+dU = tempfile.mkdtemp()
+outU = genangan.hitung(medU, g, cfg, tma, titik, dU, gj, sekarang=skr, cetak=lambda *a: None)
 u = outU['uji_2021']
 print('   ', u['terbaik'])
 cek('U1 kenaikan terbaik = 0,5 m', u['terbaik']['dh_m'], 0.5)
@@ -107,4 +108,27 @@ medan.BLOK_BARIS = blok_lama
 outC = genangan.hitung(medU, g, cfg, tma, titik, tempfile.mkdtemp(), gj, sekarang=skr, cetak=lambda *a: None)
 cek('B2 genangan + uji per potongan = utuh', json.dumps(outB, sort_keys=True) == json.dumps(outC, sort_keys=True), True)
 cek('B3 ringkasan per kabupaten ada', sorted(outC['skenario']['s050']['per_kab'].keys()) != [], True)
+# Topeng tampilan: wilayah + sabuk; dilatasi = jendela geser (dibandingkan dengan cara brute force)
+rng = np.random.default_rng(5)
+m = rng.random((40, 50)) < 0.03
+brute = np.zeros_like(m)
+for i, j in zip(*np.nonzero(m)):
+    brute[max(0, i - 3):i + 4, :] |= False
+    brute[max(0, i - 3):i + 4, max(0, j - 2):j + 3] = True
+cek('T1 dilatasi terpisah = jendela bujur sangkar', bool(np.array_equal(genangan._lebarkan(genangan._lebarkan(m, 3, 0), 2, 1), brute)), True)
+d30 = np.full((300, 300), -1, np.int16); d30[150:153, 150:153] = 0
+tp = genangan.topeng_tampil(d30, 3, 1.0, -3.0)
+cek('T2 topeng: wilayah + ±1 km (11 sel 90 m ke utara-selatan)', [bool(tp[50, 50]), bool(tp[50 - 11, 50]), bool(tp[50 - 12, 50])], [True, True, False])
+cek('T3 PNG di luar sabuk transparan', bool(np.all(np.array(__import__('PIL.Image', fromlist=['Image']).open(
+    os.path.join(dU, 's050.png')))[..., 3][~genangan.topeng_tampil(medU['desa30'], cfg['genangan'].get('png_faktor', 3), cfg['genangan'].get('sabuk_tampil_km', 5), (g['utara'] + g['selatan']) / 2)] == 0)), True)
+cek('T4 keandalan per kabupaten', [all('andal' in q for q in u['per_kab']), isinstance(u['kurang_andal'], list), u['csi_andal_min']], [True, True, 0.15])
+import copy
+cfg0 = copy.deepcopy(cfg); cfg0['genangan']['sabuk_tampil_km'] = 0.0
+medT = dict(medU); dT = medU['desa30'].copy(); dT[:, dT.shape[1] // 2:] = -1; medT['desa30'] = dT   # separuh bingkai di luar wilayah
+d0 = tempfile.mkdtemp(); genangan.hitung(medT, g, cfg0, tma, titik, d0, gj, sekarang=skr, cetak=lambda *a: None)
+from PIL import Image as _Im
+a0 = np.array(_Im.open(os.path.join(d0, 's100.png')))[..., 3]
+tp0 = genangan.topeng_tampil(medT['desa30'], cfg0['genangan'].get('png_faktor', 3), 0.0, (g['utara'] + g['selatan']) / 2)
+cek('T5 sabuk 0: ada piksel di luar wilayah, semuanya transparan; di dalam tetap berwarna',
+    [bool((~tp0).any()), bool(np.all(a0[~tp0] == 0)), bool((a0[tp0] > 0).any())], [True, True, True])
 print(ok, 'lulus,', gagal, 'gagal (dengan ekonomi)')

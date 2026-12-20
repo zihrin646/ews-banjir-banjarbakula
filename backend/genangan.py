@@ -131,8 +131,35 @@ def statistik_desa(dalam, desa30, n_desa, lat_tengah, hand=None, rendah_cm=10):
     return hasil, [k * km2_px for k in kelas], km2_px
 
 
-def png(dalam, jalur, faktor=2):
-    """PNG RGBA (faktor 2 -> 60 m) untuk overlay Leaflet; kedalaman maksimum per blok."""
+def _lebarkan(m, n, sumbu):
+    """Dilatasi 1-D: True bila ada True dalam jarak <= n sel sepanjang sumbu (jendela geser lewat cumsum)."""
+    c = np.cumsum(m, axis=sumbu, dtype=np.int32)
+    L = m.shape[sumbu]
+    idx = np.arange(L)
+    hi = np.take(c, np.minimum(idx + n, L - 1), axis=sumbu)
+    lo_i = idx - n - 1
+    lo = np.take(c, np.maximum(lo_i, 0), axis=sumbu)
+    lo = np.where((lo_i >= 0).reshape([-1 if a == sumbu else 1 for a in range(m.ndim)]), lo, 0)
+    return (hi - lo) > 0
+
+
+def topeng_tampil(desa30, faktor, sabuk_km, lat_tengah):
+    """Topeng TAMPILAN peta genangan (resolusi PNG): wilayah EWS (ada desa) + sabuk sabuk_km.
+    Perhitungan genangan tetap memakai seluruh bingkai (DAS hulu di luar provinsi ikut);
+    hanya pewarnaan di luar sabuk yang dibuang supaya peta tidak menyesatkan dan lebih ringan.
+    Sabuk berbentuk bujur sangkar (dilatasi terpisah per sumbu): ±sabuk_km, sudut sampai ×1,4."""
+    H, W = desa30.shape
+    H2, W2 = H // faktor, W // faktor
+    wil = (desa30[:H2 * faktor, :W2 * faktor].reshape(H2, faktor, W2, faktor) >= 0).any(axis=(1, 3))
+    m_px = RES30 * faktor * 111320.0
+    ny = int(np.ceil(sabuk_km * 1000 / m_px))
+    nx = int(np.ceil(sabuk_km * 1000 / (m_px * np.cos(np.radians(lat_tengah)))))
+    return _lebarkan(_lebarkan(wil, ny, 0), nx, 1)
+
+
+def png(dalam, jalur, faktor=2, topeng=None):
+    """PNG RGBA (faktor 2 -> 60 m) untuk overlay Leaflet; kedalaman maksimum per blok.
+    topeng (bool, resolusi PNG): di luar topeng dibuat transparan."""
     from PIL import Image
     H, W = dalam.shape
     H2, W2 = H // faktor, W // faktor
@@ -146,6 +173,8 @@ def png(dalam, jalur, faktor=2):
     k = np.digitize(np.nan_to_num(mx, nan=-1), KELAS_DALAM)
     for i, w in enumerate(WARNA):
         rgba[(mx > 0) & (k == i)] = w
+    if topeng is not None:
+        rgba[~topeng] = 0
     Image.fromarray(rgba, "RGBA").save(jalur, optimize=False)
 
 
@@ -268,11 +297,19 @@ def uji_2021(med, km2_px, kab_idx, kab_nama, G, rendah_cm):
     ac_k, hit_k, pr_k = ac_k * km2_px, hit_k * km2_px, pr_k * km2_px
     per_kab = [{"kab": kab_nama[i], "acuan_km2": round(float(ac_k[i]), 1), "prediksi_km2": round(float(pr_k[i]), 1),
                 **_metrik(hit_k[i], ac_k[i] - hit_k[i], pr_k[i] - hit_k[i])} for i in range(nk)]
+    # Keandalan skenario kenaikan SERAGAM per kabupaten. CSI rendah = di sana sungai tidak naik
+    # bersamaan (atau tak terdampak, mis. Kotabaru & Tanah Bumbu 2021): simulasi seragam lebih
+    # banyak menebar peringatan palsu. Tetap dihitung & ditampilkan, dengan peringatan.
+    csi_min = G.get("csi_andal_min", 0.15)
+    for q in per_kab:
+        q["andal"] = q["CSI"] is not None and q["CSI"] >= csi_min
     return {"periode": "13–26 Jan 2021", "acuan_km2": round(total_banjir * km2_px, 1),
             "ranah_km2": round(ranah_px * km2_px, 1),
             "tak_tahu_dalam_banjir_km2": round(tak_tahu_banjir * km2_px, 1),
             "skenario": skenario, "terbaik": terbaik, "terbaik_tanpa_rendah": terbaik_tr,
-            "per_kab": per_kab, "kurva": kurva_out, "kurva_tanpa_rendah": kurva_tr}
+            "per_kab": per_kab, "csi_andal_min": csi_min,
+            "kurang_andal": [q["kab"] for q in per_kab if not q["andal"]],
+            "kurva": kurva_out, "kurva_tanpa_rendah": kurva_tr}
 
 
 def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, cetak=print, pl=None, leg=None):
@@ -286,6 +323,8 @@ def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, ceta
         r.update({k: tancap[str(r["uid"])][k] for k in ("upa_km2", "geser_km")})
     n_desa = len(gj_desa["features"])
     lat_tengah = (meta["utara"] + meta["selatan"]) / 2
+    sabuk = G.get("sabuk_tampil_km", 5)
+    topeng = topeng_tampil(med["desa30"], G.get("png_faktor", 3), sabuk, lat_tengah) if sabuk is not None else None
     skenario = {"aktual": ("TMA terkini", None)}
     for s in G["skenario_m"]:
         skenario["s%03d" % round(s * 100)] = ("Simulasi: semua sungai naik %.1f m di atas normal" % s, s)
@@ -293,6 +332,8 @@ def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, ceta
               "bounds": [[meta["selatan"], meta["barat"]], [meta["utara"], meta["timur"]]],
               "metode": "HAND-FIM: FABDEM 30 m + arah aliran MERIT Hydro; Δh = TMA − batas normal pos (skema relatif)",
               "sumber": meta.get("sumber"), "pos": laporan, "kelas_dalam_m": KELAS_DALAM, "skenario": {},
+              "tampil": {"sabuk_km": sabuk, "catatan": "Peta hanya diwarnai sampai %s km di luar batas wilayah; "
+                         "perhitungan memakai seluruh DAS." % sabuk},
               "lahan": ({"sumber": leg.get("sumber"), "catatan": cfg["ekonomi"]["_catatan"]} if pl is not None
                         else {"sumber": None, "catatan": "Peta penutupan lahan KLHK belum dipasang — kerugian ekonomi belum dihitung."})}
     for kunci, (label, seragam) in skenario.items():
@@ -305,7 +346,7 @@ def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, ceta
         else:
             stage = np.where(med["alur90"].ravel(), np.float32(seragam), np.nan)
         dalam = petakan(med, stage, G.get("air_tetap_pct", 50))
-        png(dalam, os.path.join(folder, kunci + ".png"), faktor=G.get("png_faktor", 3))
+        png(dalam, os.path.join(folder, kunci + ".png"), faktor=G.get("png_faktor", 3), topeng=topeng)
         hs, kelas, km2_px = statistik_desa(dalam, med["desa30"], n_desa, lat_tengah,
                                            hand=med["hand_cm"], rendah_cm=G.get("hand_rendah_cm", 10))
         desa = {}

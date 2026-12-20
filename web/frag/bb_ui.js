@@ -295,6 +295,18 @@
     const sk = genAktif(); if (!sk) return;
     lapGen = L.imageOverlay(S.api + '/' + sk.png + '?v=' + encodeURIComponent(S.gen.generated), S.gen.bounds, { opacity: 0.9, interactive: false, pane: 'genangan' }).addTo(peta);
   }
+  /* Keandalan simulasi kenaikan SERAGAM per kabupaten (uji banjir 2021). null = belum diuji. */
+  function ujiKab(kab) {
+    const u = S.gen && S.gen.uji_2021; if (!u || !u.per_kab) return null;
+    return u.per_kab.find(q => q.kab === kab) || null;
+  }
+  function peringatanAndal(kabs) {
+    const u = S.gen && S.gen.uji_2021, sk = genAktif();
+    if (!u || !sk || sk === S.gen.skenario.aktual) return '';
+    const lemah = kabs.map(ujiKab).filter(q => q && q.andal === false);
+    if (!lemah.length) return '';
+    return `<p class="note" style="background:#fff4e5;border-left:3px solid #f59e0b;padding:6px 8px">⚠ Simulasi "semua sungai naik sama tinggi" <b>kurang andal</b> di ${lemah.map(q => `${titleCase(q.kab)} (CSI ${bbFmt(q.CSI, 2)})`).join(', ')}: pada banjir ${u.periode} sungai di sana tidak naik bersamaan dengan Barito–Martapura, sehingga simulasi ini lebih banyak menandai lahan yang ternyata kering. Gunakan sebagai gambaran lahan rendah saja; peringatan sebenarnya menunggu TMA terkini pos setempat.</p>`;
+  }
   function genDesaHtml(p) {
     if (!S.gen) return '<p class="note">Belum ada — dihitung server bila cache medan (FABDEM) sudah dibangun.</p>';
     const sk = genAktif();
@@ -303,7 +315,7 @@
       return `<p class="note">${ak && !ak.tersedia ? 'TMA terkini: ' + ak.alasan + '. ' : ''}Pilih skenario di kotak <b>Genangan dari AWLR + FABDEM</b> pada peta.</p>`;
     }
     const v = sk.desa[p.kode];
-    const kepala = `<p class="note">${sk.label}. Sebaran mengikuti medan (FABDEM 30 m), tidak dibatasi batas desa.</p>`;
+    const kepala = `<p class="note">${sk.label}. Sebaran mengikuti medan (FABDEM 30 m), tidak dibatasi batas desa.</p>` + peringatanAndal([p.kab]);
     if (!v || !v.km2) return kepala + `<p style="font-size:12.5px">Tidak ada genangan di desa ini pada skenario ini${v && v.tak_tahu_km2 ? ` (${bbFmt(v.tak_tahu_km2, 2)} km² tidak diketahui)` : ''}.</p>`;
     let h = kepala + `<div class="kv"><div><b>${bbFmt(v.km2, 2)} km²</b><span>Luas tergenang</span></div>
       <div><b>${v.dalam_rata_m === null ? '–' : bbFmt(v.dalam_rata_m, 2) + ' m'}</b><span>Kedalaman rata-rata</span></div>
@@ -323,12 +335,14 @@
     const t = u.terbaik, tr = u.terbaik_tanpa_rendah;
     const kb = skTerbaik();
     const baris = Object.entries(u.skenario).map(([k, m]) => `<tr${k === kb ? ' style="font-weight:600"' : ''}><td>+${bbFmt(parseInt(k.slice(1)) / 100, 1)} m${k === kb ? ' ★' : ''}</td><td class="n">${bbFmt(m.hit_km2 + m.fa_km2, 0)}</td><td class="n">${p(m.POD)}</td><td class="n">${p(m.FAR)}</td><td class="n">${bbFmt(m.CSI, 2)}</td></tr>`).join('');
-    const kab = u.per_kab.filter(k => (k.acuan_km2 > 0 || k.prediksi_km2 > 0)).map(k => `<tr${S.wil !== 'KALSEL' && (S.wil === 'BANJARBAKULA' ? BB_KEC.some(q => q.kab === k.kab && diWil(q.kab, q.kec)) : diWil(k.kab)) ? ' style="font-weight:600"' : ''}><td>${titleCase(k.kab)}</td><td class="n">${bbFmt(k.acuan_km2, 1)}</td><td class="n">${bbFmt(k.prediksi_km2, 1)}</td><td class="n">${p(k.POD)}</td></tr>`).join('');
+    const kab = u.per_kab.filter(k => (k.acuan_km2 > 0 || k.prediksi_km2 > 0)).map(k => `<tr${S.wil !== 'KALSEL' && (S.wil === 'BANJARBAKULA' ? BB_KEC.some(q => q.kab === k.kab && diWil(q.kab, q.kec)) : diWil(k.kab)) ? ' style="font-weight:600"' : ''}><td>${titleCase(k.kab)}${k.andal === false ? ' ⚠' : ''}</td><td class="n">${bbFmt(k.acuan_km2, 1)}</td><td class="n">${bbFmt(k.prediksi_km2, 1)}</td><td class="n">${p(k.POD)}</td><td class="n">${bbFmt(k.CSI, 2)}</td></tr>`).join('');
     return `<h3>Uji terhadap banjir ${u.periode}</h3>
       <p class="note">Acuan: genangan terdeteksi Sentinel-1 ${bbFmt(u.acuan_km2, 1)} km² di wilayah EWS (lahan landai, di luar air tetap). <b>POD</b> = bagian banjir nyata yang tertangkap; <b>FAR</b> = bagian prediksi yang ternyata kering; <b>CSI</b> = skor gabungan (1 = sempurna).</p>
       <table><thead><tr><th>Skenario</th><th class="n">Prediksi km²</th><th class="n">POD</th><th class="n">FAR</th><th class="n">CSI</th></tr></thead><tbody>${baris}</tbody></table>
       <p class="note">Kenaikan seragam paling cocok: <b>+${bbFmt(t.dh_m, 1)} m</b> (CSI ${bbFmt(t.CSI, 2)}, POD ${p(t.POD)}, FAR ${p(t.FAR)}). Bila lahan HAND ≤ 0,1 m tidak ikut diprediksi: +${bbFmt(tr.dh_m, 1)} m, CSI ${bbFmt(tr.CSI, 2)}. Sentinel-1 tidak melihat air di bawah tajuk pohon dan di antara bangunan, jadi sebagian "FAR" bisa jadi genangan yang tidak terdeteksi satelit.</p>
-      <table><thead><tr><th>Kabupaten/kota</th><th class="n">Acuan km²</th><th class="n">Prediksi km²</th><th class="n">POD</th></tr></thead><tbody>${kab}</tbody></table>`;
+      <table><thead><tr><th>Kabupaten/kota</th><th class="n">Acuan km²</th><th class="n">Prediksi km²</th><th class="n">POD</th><th class="n">CSI</th></tr></thead><tbody>${kab}</tbody></table>
+      ${u.kurang_andal && u.kurang_andal.length ? `<p class="note">⚠ = CSI di bawah ${bbFmt(u.csi_andal_min, 2)}: simulasi kenaikan seragam kurang andal di kabupaten/kota itu.</p>` : ''}
+      ${G.tampil ? `<p class="note">${G.tampil.catatan}</p>` : ''}`;
   }
   function gambarDampak() {
     const el = $('bbPaneDampak'); if (!el) return;
@@ -363,6 +377,7 @@
       if (!eko) T.rp = null;
     } else T.rp = eko ? Object.values(eko).reduce((a, e) => a + e.rp, 0) : null;
     el.innerHTML = `<h3 style="margin-top:2px">${sk.label}</h3>
+      ${peringatanAndal(S.wil === 'KALSEL' ? KAB : S.wil === 'BANJARBAKULA' ? [...new Set(BB_KEC.filter(k => diWil(k.kab, k.kec)).map(k => k.kab))] : [S.wil])}
       ${ub ? `<p class="note">★ Skenario ini paling mirip pola banjir ${G.uji_2021.periode}: menangkap ${bbFmt(ub.POD * 100, 0)} % genangan yang terdeteksi Sentinel-1 (CSI ${bbFmt(ub.CSI, 2)}). Baca sebagai wilayah <b>rawan tergenang</b> bila sungai naik, bukan batas genangan yang pasti.</p>` : ''}
       <div class="kv"><div><b>${bbFmt(T.km2, 1)} km²</b><span>Tergenang (${NAMA_WIL()})</span></div><div><b>${bbFmt(T.tak_tahu_km2, 1)} km²</b><span>Tidak diketahui</span></div>
       <div><b>${T.rp === null ? '–' : rupiah(T.rp)}</b><span>Taksiran kerugian</span></div></div>
