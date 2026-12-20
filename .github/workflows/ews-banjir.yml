@@ -1,4 +1,4 @@
-name: EWS Banjir Banjarbakula
+name: EWS Banjir Kalimantan Selatan
 
 on:
   schedule:
@@ -32,7 +32,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 210
     env:
       TZ: Asia/Makassar
       EE_PROJECT: indekskar
@@ -59,7 +59,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cache/medan.npz
-          key: medan-v1-${{ hashFiles('backend/medan.py', 'backend/data/kecamatan_ee.geojson', 'backend/data/desa_ee.geojson') }}
+          key: medan-v2-${{ hashFiles('backend/medan.py', 'backend/data/kecamatan_ee.geojson', 'backend/data/desa_ee.geojson') }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
