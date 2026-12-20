@@ -2,15 +2,14 @@ name: EWS Banjir Kalimantan Selatan
 
 on:
   schedule:
-    # Tiap 3 jam pada menit ganjil: jadwal GitHub sering terlambat/terlewat pada menit :00/:30
-    # dan saat server sibuk, jadi dibuat rapat supaya satu jadwal yang hilang tidak terasa.
-    - cron: "17 21 * * *"   # 05:17 WITA
+    # REPO PRIVAT: menit Actions dipotong dari jatah GitHub Free (2.000 menit/bulan), jadi
+    # jadwal dijarangkan ke tiap 6 jam (±5 menit per run -> ±700 menit/bulan, sisanya untuk
+    # run manual zona/semua dan cicilan riwayat). Bila repo kembali publik (menit gratis),
+    # boleh dirapatkan lagi ke tiap 3 jam. Menit ganjil: jadwal :00/:30 sering terlambat.
+    - cron: "17 18 * * *"   # 02:17 WITA
     - cron: "17 0 * * *"    # 08:17 WITA
-    - cron: "17 3 * * *"    # 11:17 WITA
     - cron: "17 6 * * *"    # 14:17 WITA
-    - cron: "17 9 * * *"    # 17:17 WITA
     - cron: "17 12 * * *"   # 20:17 WITA
-    - cron: "17 15 * * *"   # 23:17 WITA
   push:
     branches: [main]
     paths: ["data/tma/**", "config/**", "web/**"]   # operator unggah TMA -> terbit ulang beberapa menit
