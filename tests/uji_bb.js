@@ -215,5 +215,18 @@ cek('R12 hujan 7 hari = teramati 72 j + prakiraan 72 j', C.bbHujan7(200, 60.2, 9
 cek('R13 mode teramati memakai IMERG 7 hari', C.bbHujan7(200, 60, 99, 'teramati'), 200);
 cek('R14 IMERG kosong -> null, bukan prakiraan saja', [C.bbHujan7(null, null, 99, 'seragam'), C.bbHujan7(null, 10, null, 'prakiraan')], [null, null]);
 
+/* ---------- Se-Kalsel: desa tanpa data penduduk rinci memakai GHSL; pilihan wilayah */
+const zK = { kode: '2', km2_lahan: 4, km2_h1: 1, km2_h2: 2, km2_h3: 3, pop_ghsl: 800, pop_h1: 100.4, pop_h2: 200, pop_h3: 300, gfi_status: 'padanan_luas_HAND' };
+const pemK = C.bbPemicu(1, null);
+const dK = C.bbDampakDesa({ kode: '2', desa: 'X', pend: null }, zK, pemK, 'h');
+cek('K1 tanpa pend -> jiwa GHSL zona', dK.jiwa, 100);
+cek('K2 dengan pend -> Dukcapil × sebaran', C.bbJiwa({ pend: 1600 }, 100, 800), 200);
+cek('K3 zona tak terbaca -> null (bukan 0)', C.bbJiwa({ pend: null }, null, 800), null);
+cek('K4 wilayah Banjarbakula = 47 kecamatan uji', [C.bbDalamWilayah('TAPIN', 'BANJARBAKULA', 'BINUANG'), C.bbDalamWilayah('BANJAR', 'BANJARBAKULA', 'MARTAPURA'), C.bbDalamWilayah('BANJAR', 'BANJARBAKULA', 'PENGARON')], [false, true, false]);
+cek('K5 wilayah kabupaten & seluruh Kalsel', [C.bbDalamWilayah('TAPIN', 'TAPIN'), C.bbDalamWilayah('TAPIN', 'BANJAR'), C.bbDalamWilayah('TAPIN', 'KALSEL')], [true, false, true]);
+const pdK = C.bbPesanDesa({ desa: 'X', kec: 'Y', kab: 'TAPIN', pend: null }, C.bbRingkasDesa({ pend: null }, zK, pemK),
+  { metode: 'h', waktu: 'w', tma: null, hujan72: null, modeHujan: 'p', uji: false });
+cek('K6 pesan desa tanpa pend menyebut GHSL, bukan "– jiwa"', [pdK.teks.includes('GHSL'), pdK.teks.includes('Penduduk – jiwa')], [true, false]);
+
 console.log(`\n${lulus} lulus, ${gagal} gagal`);
 process.exit(gagal ? 1 : 0);

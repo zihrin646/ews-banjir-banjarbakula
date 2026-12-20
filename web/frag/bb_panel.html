@@ -1,8 +1,9 @@
 <!-- === BB-PANEL:BEGIN === -->
 <div class="bb" id="bbRoot">
 <header>
-  <div><h1>EWS Banjir — Uji Kawasan Banjarbakula</h1>
-    <div class="sub">592 desa/kelurahan · 47 kecamatan · zona HAND/GFI × pemicu TMA AWLR & hujan 72 jam</div></div>
+  <div><h1>EWS Banjir — Kalimantan Selatan</h1>
+    <div class="sub" id="bbSub">zona HAND/GFI × pemicu TMA AWLR & hujan 72 jam</div></div>
+  <div class="ctl">Wilayah <select id="bbWil" title="Batasi tabel, ringkasan WA dan peta ke satu wilayah"></select></div>
   <div class="ctl">Metode zona
     <span class="seg" id="bbMetode"><button data-m="h" class="on">HAND</button><button data-m="g">GFI</button><button data-m="s">HAND ∩ GFI</button></span></div>
   <div class="ctl">Hujan 72 j
@@ -11,7 +12,7 @@
       + <input type="number" id="bbTambahMm" value="0" min="0" step="10" style="width:60px"> mm</span>
     <span id="bbKendaliSeragam" style="display:none"><input type="number" id="bbSkenarioMm" value="150" min="0" step="10" style="width:70px"> mm</span></div>
   <div class="ctl" id="bbBadges"></div>
-  <button class="btn wa" id="bbWaKawasan" title="Ringkasan seluruh kawasan">Bagikan ringkasan via WA</button>
+  <button class="btn wa" id="bbWaKawasan" title="Ringkasan wilayah yang dipilih">Bagikan ringkasan via WA</button>
 </header>
 <main>
   <div id="bbMap"></div>
@@ -29,17 +30,17 @@
       <table><thead><tr><th>Pos</th><th class="n">Waspada</th><th class="n">Siaga</th><th class="n">Awas</th><th class="n">TMA (m)</th><th>Waktu baca</th><th>Level</th></tr></thead><tbody id="bbTbAwlr"></tbody></table>
     </div>
     <div class="pane" id="bbPaneData">
-      <p class="note"><b>Data sudah tertanam di halaman ini</b> (zona HAND, 41 pos AWLR). Bagian di bawah hanya untuk MENGGANTI data, tidak wajib diisi. TMA resmi diunggah operator ke folder <code>data/tma/</code> di repo GitHub dan terbit otomatis dalam beberapa menit; di peramban operator, TMA dari dashboard EWS utama juga terbaca.</p>
+      <p class="note"><b>Data sudah tertanam di halaman ini</b> (batas desa se-Kalsel, 41 pos AWLR); zona HAND/GFI, hujan, Sentinel-1 dan genangan dimuat dari server (GitHub Actions). Bagian di bawah hanya untuk MENGGANTI data, tidak wajib diisi. TMA resmi diunggah operator ke folder <code>data/tma/</code> di repo GitHub dan terbit otomatis dalam beberapa menit; di peramban operator, TMA dari dashboard EWS utama juga terbaca.</p>
       <h3>1. Zona HAND/GFI per desa (CSV dari GEE)</h3>
       <div class="row"><input type="file" id="bbFileZona" accept=".csv"><span class="note" id="bbZonaInfo"></span></div>
-      <p class="note">Keluaran <code>gee_zona_hand_gfi_desa_banjarbakula.js</code>. Dimuat otomatis dari <code>data/zona_desa_banjarbakula.csv</code> bila dibuka lewat server.</p>
+      <p class="note">Biasanya tidak perlu: zona dihitung server (<code>api/zona_desa.csv</code>, mode <b>zona</b>/<b>semua</b>). Unggah di sini hanya untuk mencoba CSV lain dengan kolom yang sama.</p>
       <h3>2. Pos AWLR (CSV/JSON)</h3>
       <div class="row"><input type="file" id="bbFileAwlr" accept=".csv,.json"></div>
       <textarea id="bbPasteAwlr" rows="5" placeholder="atau tempel CSV: nama,lat,lon,waspada,siaga,awas,tma,waktu"></textarea>
       <div class="row"><button class="btn" id="bbTempelAwlr">Pakai teks tempelan</button></div>
       <p class="note">Otomatis dicoba: <code>data/awlr_titik.json</code> (modul AWLR dashboard) lalu <code>data/awlr_banjarbakula.csv</code>. Pos dipilih bila ≤ <span id="bbRadius"></span> km dari pusat kecamatan, atau lewat pemetaan hidrologis manual (<code>BB_CONFIG.posKecamatan</code>).</p>
       <h3>3. Kontak WhatsApp per kecamatan</h3>
-      <p class="note">Nomor dipisah koma (08… atau 62…). Tanpa nomor, WhatsApp membuka daftar kontak untuk dipilih.</p>
+      <p class="note">Nomor dipisah koma (08… atau 62…). Tanpa nomor, WhatsApp membuka daftar kontak untuk dipilih. Daftar mengikuti pilihan <b>Wilayah</b> di atas.</p>
       <div id="bbKontak"></div>
       <div class="row"><button class="btn pri" id="bbSimpanKontak">Simpan kontak</button></div>
       <h3>4. Indeks risiko proksi (opsional)</h3>

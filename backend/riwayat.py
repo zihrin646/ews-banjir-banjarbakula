@@ -2,7 +2,7 @@
 """
 riwayat.py — riwayat genangan Sentinel-1 (2017–kini) vs curah hujan IMERG per kecamatan.
 
-Untuk setiap lintasan Sentinel-1 di atas Banjarbakula:
+Untuk setiap lintasan Sentinel-1 di atas Kalimantan Selatan:
   · genangan  = VH turun > drop_db dari acuan musim kering ORBIT YANG SAMA dan VH < abs_db,
                 hanya di lahan landai (lereng < 5°), HAND < hand_max, bukan air permanen
   · teramati  = piksel lahan itu yang benar-benar tercakup lintasan
@@ -25,6 +25,7 @@ hujan yang dipakai hanya hujan DI kecamatan itu, padahal banjir sungai bisa dipi
 import csv
 import datetime as dt
 import io
+import json
 import math
 import os
 import time
@@ -178,11 +179,47 @@ def _batas_bulan(b):
     return "%04d-%02d-01" % (y, m), "%04d-%02d-01" % (y2, m2)
 
 
-def perbarui(ee, cfg, folder, sekarang=None, cetak=print):
+def tanda_wilayah():
+    """Sidik jari kecamatan_ee.geojson. Bila wilayah berubah (mis. Banjarbakula -> se-Kalsel),
+    seluruh riwayat dihitung ulang: kecamatan baru tidak punya bulan lama, dan cakupan orbit
+    Sentinel-1 ikut berubah."""
+    import hashlib
+    return hashlib.sha1(json.dumps(muat_geojson("kecamatan_ee.geojson"), sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _cek_wilayah(folder, cetak=print):
+    p = os.path.join(folder, "wilayah.txt")
+    lama = open(p, encoding="utf-8").read().strip() if os.path.exists(p) else None
+    baru = tanda_wilayah()
+    if lama != baru:
+        if lama is not None or os.path.exists(os.path.join(folder, "bulan.txt")):
+            cetak("riwayat: wilayah berubah — riwayat dihitung ulang dari awal")
+        for n in ("baris.csv", "bulan.txt", "lahan.csv"):
+            if os.path.exists(os.path.join(folder, n)):
+                os.remove(os.path.join(folder, n))
+        os.makedirs(folder, exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(baru + "\n")
+
+
+def tunggakan(cfg, folder, sekarang=None):
+    """Jumlah bulan yang belum dihitung (tanpa Earth Engine). Dipakai mode harian untuk
+    mencicil riwayat yang belum lengkap."""
+    sekarang = sekarang or dt.datetime.now(dt.timezone.utc)
+    p_bulan, p_w = os.path.join(folder, "bulan.txt"), os.path.join(folder, "wilayah.txt")
+    if not os.path.exists(p_w) or open(p_w, encoding="utf-8").read().strip() != tanda_wilayah():
+        return len(daftar_bulan(cfg["riwayat"]["mulai"], sekarang))
+    selesai = set(open(p_bulan, encoding="utf-8").read().split()) if os.path.exists(p_bulan) else set()
+    return sum(1 for b in daftar_bulan(cfg["riwayat"]["mulai"], sekarang) if b not in selesai)
+
+
+def perbarui(ee, cfg, folder, sekarang=None, cetak=print, anggaran_menit=None):
     """Hitung bulan yang perlu, gabungkan dengan baris lama, tulis baris.csv + bulan.txt."""
     R = cfg["riwayat"]
+    anggaran = anggaran_menit or R["anggaran_menit"]
     sekarang = sekarang or dt.datetime.now(dt.timezone.utc)
     os.makedirs(folder, exist_ok=True)
+    _cek_wilayah(folder, cetak)
     p_baris, p_bulan = os.path.join(folder, "baris.csv"), os.path.join(folder, "bulan.txt")
     lama = baca_csv(open(p_baris, encoding="utf-8").read()) if os.path.exists(p_baris) else []
     selesai = set(open(p_bulan, encoding="utf-8").read().split()) if os.path.exists(p_bulan) else set()
@@ -208,7 +245,7 @@ def perbarui(ee, cfg, folder, sekarang=None, cetak=print):
             f.write("\n".join(sorted(selesai)) + "\n")
 
     for i, b in enumerate(perlu):
-        if (time.time() - t0) / 60 > R["anggaran_menit"]:
+        if (time.time() - t0) / 60 > anggaran:
             cetak("riwayat: anggaran waktu habis; %d bulan dilanjutkan pada run berikutnya" % (len(perlu) - i))
             break
         awal, akhir = _batas_bulan(b)
@@ -335,10 +372,10 @@ def ringkas(baris, lahan, gj_kec, R, sekarang=None):
     return keluar
 
 
-def hitung(ee, cfg, folder, cetak=print):
+def hitung(ee, cfg, folder, cetak=print, anggaran_menit=None):
     """Langkah build_static: perbarui baris bertambah lalu ringkas."""
     R = cfg["riwayat"]
-    baris, selesai, gagal = perbarui(ee, cfg, folder, cetak=cetak)
+    baris, selesai, gagal = perbarui(ee, cfg, folder, cetak=cetak, anggaran_menit=anggaran_menit)
     p_lahan = os.path.join(folder, "lahan.csv")
     if os.path.exists(p_lahan):
         lahan = {r["k"]: float(r["km2"]) for r in csv.DictReader(open(p_lahan, encoding="utf-8"))}
@@ -348,5 +385,6 @@ def hitung(ee, cfg, folder, cetak=print):
             f.write("k,km2\n" + "".join("%s,%.3f\n" % (k, v or 0) for k, v in sorted(lahan.items())))
     hasil = ringkas(baris, lahan, muat_geojson("kecamatan_ee.geojson"), R)
     hasil["bulan_dihitung"] = len(selesai)
+    hasil["bulan_total"] = len(daftar_bulan(R["mulai"], dt.datetime.now(dt.timezone.utc)))
     hasil["bulan_gagal"] = gagal
     return hasil

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-build_static.py — menjalankan EWS Banjir Banjarbakula sebagai skrip batch di
+build_static.py — menjalankan EWS Banjir Kalimantan Selatan sebagai skrip batch di
 GitHub Actions dan menulis hasilnya sebagai berkas statis untuk GitHub Pages
 (pola yang sama dengan IndeksKAR: tanpa server, tanpa biaya).
 
@@ -9,7 +9,8 @@ GitHub Actions dan menulis hasilnya sebagai berkas statis untuk GitHub Pages
     harian    TMA + hujan IMERG/GFS/API/SMAP per kecamatan + genangan Sentinel-1 per desa
     zona      zona HAND/GFI per desa (sekali, atau bila parameter config/ berubah)
     validasi  kalibrasi HAND/GFI/gabungan terhadap banjir Jan 2021 (sekali)
-    riwayat   riwayat genangan Sentinel-1 2017–kini vs hujan IMERG per kecamatan (bertambah)
+    riwayat   riwayat genangan Sentinel-1 2017–kini vs hujan IMERG per kecamatan (bertambah;
+              mode harian juga mencicilnya ±20 menit per run selama masih ada tunggakan)
     medan     bangun ulang cache medan (FABDEM 30 m + arah aliran MERIT -> HAND, alur, desa)
     semua     harian + zona + validasi + riwayat (+ medan bila cache belum ada)
 
@@ -101,12 +102,15 @@ def main():
             tulis("api/validasi.json", r)
         langkah("api/validasi.json", _val)
 
-    if MODE in ("riwayat", "semua"):
-        import riwayat
-
+    import riwayat
+    folder_riw = os.path.join(OUT, "api", "riwayat")
+    # Mode harian MENCICIL riwayat yang belum lengkap (mis. sesudah wilayah diperluas ke se-Kalsel)
+    # dengan anggaran waktu kecil, supaya selesai sendiri dalam beberapa hari tanpa run manual.
+    cicil = MODE == "harian" and riwayat.tunggakan(cfg, folder_riw) > 2
+    if MODE in ("riwayat", "semua") or cicil:
         def _riw():
-            r = riwayat.hitung(ee, cfg, os.path.join(OUT, "api", "riwayat"),
-                               cetak=lambda *a: print(*a, flush=True))
+            r = riwayat.hitung(ee, cfg, folder_riw, cetak=lambda *a: print(*a, flush=True),
+                               anggaran_menit=cfg["riwayat"].get("anggaran_menit_harian", 20) if cicil else None)
             tulis("api/riwayat.json", r)
         langkah("api/riwayat.json", _riw)
 

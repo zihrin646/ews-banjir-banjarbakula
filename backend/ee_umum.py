@@ -33,11 +33,26 @@ def init_ee():
 
 
 def fc_dari_geojson(ee, gj, kolom):
-    """FeatureCollection klien. Batas sudah disederhanakan (desa 50 m,
-    kecamatan 100 m) supaya muatan permintaan tetap kecil."""
+    """FeatureCollection klien. Batas sudah disederhanakan (desa 40 m,
+    kecamatan 80 m; tools/siapkan_wilayah.py) supaya muatan permintaan tetap kecil."""
     return ee.FeatureCollection([
         ee.Feature(ee.Geometry(f["geometry"]), {k: f["properties"][k] for k in kolom})
         for f in gj["features"]])
+
+
+def per_kab(gj):
+    """Pecah FeatureCollection GeoJSON per kabupaten. Statistik per desa se-Kalsel (±2.600
+    desa) diminta per kabupaten supaya satu permintaan getInfo tidak melewati batas waktu
+    Earth Engine; hasilnya digabung lagi di Python."""
+    kel = {}
+    for f in gj["features"]:
+        kel.setdefault(f["properties"].get("kab", "?"), []).append(f)
+    return [(k, {"type": "FeatureCollection", "features": v}) for k, v in sorted(kel.items())]
+
+
+def gabung_info(daftar):
+    """Gabungkan beberapa hasil getInfo FeatureCollection menjadi satu."""
+    return {"type": "FeatureCollection", "features": [f for d in daftar for f in d.get("features", [])]}
 
 
 def angka_atau_none(v, desimal=None):

@@ -1,7 +1,7 @@
-/* === BB-UI:BEGIN === Antarmuka modul uji Banjarbakula (butuh Leaflet, BB_DESA, BB_KEC, BB_KEC_GARIS) */
+/* === BB-UI:BEGIN === Antarmuka EWS Banjir Kalimantan Selatan (butuh Leaflet, BB_DESA, BB_KEC, BB_KEC_GARIS) */
 (function () {
   const $ = id => document.getElementById(id);
-  const KUNCI = { tma: 'bb_awlr_v1', kontak: 'bb_kontak_v1', riw: 'bb_riwayat_wa_v1' };
+  const KUNCI = { tma: 'bb_awlr_v1', kontak: 'bb_kontak_v1', riw: 'bb_riwayat_wa_v1', wil: 'bb_wilayah_v1' };
   const simpan = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* mode privat */ } };
   const muat = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const kunciKec = k => k.kab + '|' + k.kec;
@@ -14,16 +14,22 @@
     api: String(window.EWS_API || '').replace(/\/$/, ''), dinamis: null, dinKec: {}, tmaApi: null, apiInfo: null,
     kontak: muat(KUNCI.kontak, {}), riwayat: muat(KUNCI.riw, {}), log: muat(KUNCI.riw + '_log', []),
     hasil: [], urut: { kol: 'lv', arah: -1 }, pilih: null, risiko: null, risikoInfo: null, desaPilih: null,
-    riwBanjir: null, gen: null, genSk: 'mati'
+    riwBanjir: null, gen: null, genSk: 'mati',
+    wil: (location.hash.match(/wil=([^&]+)/) || [])[1] ? decodeURIComponent(location.hash.match(/wil=([^&]+)/)[1]) : muat(KUNCI.wil, 'KALSEL')
   };
   const desaPerKec = {}, fiturDesa = {};
+  const KAB = [...new Set(BB_DESA.features.map(f => f.properties.kab))].sort();
+  if (S.wil !== 'KALSEL' && S.wil !== 'BANJARBAKULA' && !KAB.includes(S.wil)) S.wil = 'KALSEL';
+  const diWil = (kab, kec) => bbDalamWilayah(kab, S.wil, kec);
+  const NAMA_WIL = () => S.wil === 'KALSEL' ? 'Kalimantan Selatan' : S.wil === 'BANJARBAKULA' ? 'Kawasan Banjarbakula' : titleCase(S.wil);
+  const kecWil = () => BB_KEC.filter(k => diWil(k.kab, k.kec));
   BB_DESA.features.forEach(f => fiturDesa[f.properties.kode] = f);
   BB_DESA.features.forEach(f => { const k = f.properties.kab + '|' + f.properties.kec; (desaPerKec[k] = desaPerKec[k] || []).push(f); });
 
   /* ---------------- PETA */
   const peta = L.map('bbMap', { preferCanvas: true });
   /* Peta dasar tanpa kunci API (CARTO kini menampilkan "API KEY REQUIRED" di domain publik). */
-  const SUMBER = ' | Batas desa Kemendagri 2020 | Zona MERIT Hydro/JRC';
+  const SUMBER = ' | Batas desa BIG 2020 | Zona MERIT Hydro/JRC';
   const dasar = {
     'Abu-abu (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
       { maxZoom: 16, attribution: 'Tiles &copy; Esri' + SUMBER }),
@@ -40,7 +46,11 @@
   const lapPos = L.layerGroup().addTo(peta);
   const lapSorot = L.layerGroup().addTo(peta);
   const lapS1 = L.layerGroup().addTo(peta);
-  peta.fitBounds(lapDesa.getBounds());
+  function fitWil() {
+    const fs = BB_DESA.features.filter(f => diWil(f.properties.kab, f.properties.kec));
+    if (fs.length) peta.fitBounds(L.geoJSON({ type: 'FeatureCollection', features: fs }).getBounds());
+  }
+  fitWil();
   const GEN_KELAS = [['≤ 0,5 m', 'rgba(158,202,225,.85)'], ['0,5–1 m', 'rgba(66,146,198,.9)'], ['1–2 m', 'rgba(8,81,156,.9)'], ['> 2 m', 'rgba(8,48,107,.95)']];
   const leg = L.control({ position: 'bottomleft' });
   const HP = window.matchMedia && window.matchMedia('(max-width: 900px)').matches;
@@ -122,7 +132,7 @@
     const kol = S.urut.kol, a = S.urut.arah;
     const nilai = h => ({ kec: h.kec.kec, lv: h.lv === null ? -1 : h.lv, tma: h.tma.level === null ? -1 : h.tma.level,
       hujan: h.hujan === null ? -1 : h.hujan, desa: h.nTerpicu, jiwa: h.jiwa })[kol];
-    const rows = [...S.hasil].sort((x, y) => (nilai(x) > nilai(y) ? 1 : nilai(x) < nilai(y) ? -1 : 0) * a || y.jiwa - x.jiwa);
+    const rows = S.hasil.filter(h => diWil(h.kec.kab, h.kec.kec)).sort((x, y) => (nilai(x) > nilai(y) ? 1 : nilai(x) < nilai(y) ? -1 : 0) * a || y.jiwa - x.jiwa);
     const now = Date.now();
     $('bbTbKec').innerHTML = rows.map(h => {
       const k = kunciKec(h.kec), pk = bbPerluKirim(S.riwayat, k, h.lv, now);
@@ -133,12 +143,14 @@
         <td class="n">${h.nTerpicu}</td><td class="n">${h.nTerpicu ? bbFmt(h.jiwa) + (h.jiwaNull ? '*' : '') : '–'}</td>
         <td><button class="btn wa ${pk.kirim ? '' : 'lemah'}" data-wa="${k}" title="${pk.alasan}">WA</button></td></tr>`;
     }).join('');
-    const nNull = S.hasil.filter(h => h.lv === null).length;
-    const nFlag = S.hasil.reduce((a, h) => a + h.desa.filter(d => d.dampak.bendera.includes('⚑ zona 0 km²')).length, 0);
+    const nNull = rows.filter(h => h.lv === null).length;
+    const nFlag = rows.reduce((a, h) => a + h.desa.filter(d => d.dampak.bendera.includes('⚑ zona 0 km²')).length, 0);
+    const nGhsl = rows.some(h => h.desa.some(d => d.desa.pend === null || d.desa.pend === undefined));
     $('bbCatatanKec').innerHTML = [
       nNull ? `${nNull} kecamatan <b>tidak diketahui</b> (tanpa TMA terbaca dan tanpa hujan) — bukan berarti aman.` : '',
       nFlag ? `⚑ ${nFlag} desa terpicu tetapi zonanya 0 km² pada metode ${BB_METODE[S.metode]}.` : '',
-      '* sebagian desa tanpa taksiran jiwa. Tombol WA hijau penuh = disarankan dikirim (level baru/naik/turun); garis = sudah dikirim baru-baru ini.'
+      '* sebagian desa tanpa taksiran jiwa. Tombol WA hijau penuh = disarankan dikirim (level baru/naik/turun); garis = sudah dikirim baru-baru ini.',
+      nGhsl ? '± Jiwa di desa luar Banjarbakula = perkiraan GHSL 2020 (data penduduk rinci desa belum tersedia).' : ''
     ].filter(Boolean).join('<br>');
   }
 
@@ -184,7 +196,7 @@
   }
 
   function gambarKontak() {
-    $('bbKontak').innerHTML = '<table>' + BB_KEC.map(k => `<tr><td>${titleCase(k.kec)}</td>
+    $('bbKontak').innerHTML = '<table>' + kecWil().map(k => `<tr><td>${titleCase(k.kec)}<br><span class="note">${titleCase(k.kab)}</span></td>
       <td><input type="text" style="width:240px" data-kontak="${kunciKec(k)}" value="${(S.kontak[kunciKec(k)] || []).join(', ')}"></td></tr>`).join('') + '</table>';
   }
 
@@ -241,18 +253,19 @@
       `Saran: <b>${pk.kirim ? 'kirim' : 'tahan'}</b> (${pk.alasan}).`);
   }
   function waKawasan() {
-    const naik = S.hasil.filter(h => h.lv > 0).sort((a, b) => b.lv - a.lv || b.jiwa - a.jiwa);
-    const tak = S.hasil.filter(h => h.lv === null).length;
+    const wil = S.hasil.filter(h => diWil(h.kec.kab, h.kec.kec));
+    const naik = wil.filter(h => h.lv > 0).sort((a, b) => b.lv - a.lv || b.jiwa - a.jiwa);
+    const tak = wil.filter(h => h.lv === null).length;
     const maks = naik.length ? naik[0].lv : 0;
-    const L = [`${bbEmoji(maks)} *RINGKASAN EWS BANJIR — KAWASAN BANJARBAKULA*`, `Waktu: ${waktuWita()} WITA · Metode zona: ${BB_METODE[S.metode]}`];
+    const L = [`${bbEmoji(maks)} *RINGKASAN EWS BANJIR — ${NAMA_WIL().toUpperCase()}*`, `Waktu: ${waktuWita()} WITA · Metode zona: ${BB_METODE[S.metode]}`];
     if (uji()) L.unshift('*[UJI — SIMULASI, BUKAN PERINGATAN NYATA]*');
     if (naik.length) {
-      L.push(`${naik.length} dari 47 kecamatan berstatus Waspada atau lebih tinggi:`);
+      L.push(`${naik.length} dari ${wil.length} kecamatan berstatus Waspada atau lebih tinggi:`);
       naik.forEach(h => L.push(`• ${BB_LEVEL[h.lv]} — Kec. ${titleCase(h.kec.kec)} (${titleCase(h.kec.kab)}): ${h.nTerpicu} desa, ±${bbFmt(h.jiwa)} jiwa`));
     } else L.push('Tidak ada kecamatan berstatus Waspada atau lebih tinggi.');
     if (tak) L.push(`⚪ ${tak} kecamatan tanpa data pemicu (tidak diketahui, bukan aman).`);
     L.push('', '_Model indikatif (EWS Banjir Kalsel). Konfirmasi ke BPBD setempat._');
-    bukaModal('Ringkasan kawasan', L.join('\n'), maks, 'KAWASAN', 'Kawasan Banjarbakula', '');
+    bukaModal('Ringkasan ' + NAMA_WIL(), L.join('\n'), maks, 'KAWASAN|' + S.wil, NAMA_WIL(), '');
   }
   function pilihKec(k) {
     S.pilih = k; gambarTabel(); gambarBanjir();
@@ -310,9 +323,9 @@
     const t = u.terbaik, tr = u.terbaik_tanpa_rendah;
     const kb = skTerbaik();
     const baris = Object.entries(u.skenario).map(([k, m]) => `<tr${k === kb ? ' style="font-weight:600"' : ''}><td>+${bbFmt(parseInt(k.slice(1)) / 100, 1)} m${k === kb ? ' ★' : ''}</td><td class="n">${bbFmt(m.hit_km2 + m.fa_km2, 0)}</td><td class="n">${p(m.POD)}</td><td class="n">${p(m.FAR)}</td><td class="n">${bbFmt(m.CSI, 2)}</td></tr>`).join('');
-    const kab = u.per_kab.filter(k => k.acuan_km2 > 0 || k.prediksi_km2 > 0).map(k => `<tr><td>${titleCase(k.kab)}</td><td class="n">${bbFmt(k.acuan_km2, 1)}</td><td class="n">${bbFmt(k.prediksi_km2, 1)}</td><td class="n">${p(k.POD)}</td></tr>`).join('');
+    const kab = u.per_kab.filter(k => (k.acuan_km2 > 0 || k.prediksi_km2 > 0)).map(k => `<tr${S.wil !== 'KALSEL' && (S.wil === 'BANJARBAKULA' ? BB_KEC.some(q => q.kab === k.kab && diWil(q.kab, q.kec)) : diWil(k.kab)) ? ' style="font-weight:600"' : ''}><td>${titleCase(k.kab)}</td><td class="n">${bbFmt(k.acuan_km2, 1)}</td><td class="n">${bbFmt(k.prediksi_km2, 1)}</td><td class="n">${p(k.POD)}</td></tr>`).join('');
     return `<h3>Uji terhadap banjir ${u.periode}</h3>
-      <p class="note">Acuan: genangan terdeteksi Sentinel-1 ${bbFmt(u.acuan_km2, 1)} km² di Banjarbakula (lahan landai, di luar air tetap). <b>POD</b> = bagian banjir nyata yang tertangkap; <b>FAR</b> = bagian prediksi yang ternyata kering; <b>CSI</b> = skor gabungan (1 = sempurna).</p>
+      <p class="note">Acuan: genangan terdeteksi Sentinel-1 ${bbFmt(u.acuan_km2, 1)} km² di wilayah EWS (lahan landai, di luar air tetap). <b>POD</b> = bagian banjir nyata yang tertangkap; <b>FAR</b> = bagian prediksi yang ternyata kering; <b>CSI</b> = skor gabungan (1 = sempurna).</p>
       <table><thead><tr><th>Skenario</th><th class="n">Prediksi km²</th><th class="n">POD</th><th class="n">FAR</th><th class="n">CSI</th></tr></thead><tbody>${baris}</tbody></table>
       <p class="note">Kenaikan seragam paling cocok: <b>+${bbFmt(t.dh_m, 1)} m</b> (CSI ${bbFmt(t.CSI, 2)}, POD ${p(t.POD)}, FAR ${p(t.FAR)}). Bila lahan HAND ≤ 0,1 m tidak ikut diprediksi: +${bbFmt(tr.dh_m, 1)} m, CSI ${bbFmt(tr.CSI, 2)}. Sentinel-1 tidak melihat air di bawah tajuk pohon dan di antara bangunan, jadi sebagian "FAR" bisa jadi genangan yang tidak terdeteksi satelit.</p>
       <table><thead><tr><th>Kabupaten/kota</th><th class="n">Acuan km²</th><th class="n">Prediksi km²</th><th class="n">POD</th></tr></thead><tbody>${kab}</tbody></table>`;
@@ -326,7 +339,7 @@
     if (!sk) { el.innerHTML = `<p class="note">Pilih skenario di kotak <b>Genangan dari AWLR + FABDEM</b> pada peta.${G.skenario.aktual && !G.skenario.aktual.tersedia ? ' TMA terkini: ' + G.skenario.aktual.alasan + '.' : ''}</p>
       <h3>Status pos AWLR</h3><table><thead><tr><th>Pos</th><th>Status</th><th class="n">Δh</th></tr></thead><tbody>${pos}</tbody></table>${ujiHtml(G)}${metode}`; return; }
     const perKec = {};
-    Object.entries(sk.desa).forEach(([kode, v]) => { const f = fiturDesa[kode]; if (!f) return;
+    Object.entries(sk.desa).forEach(([kode, v]) => { const f = fiturDesa[kode]; if (!f || !diWil(f.properties.kab, f.properties.kec)) return;
       const k = f.properties.kab + '|' + f.properties.kec, o = perKec[k] || (perKec[k] = { km2: 0, rp: 0, ha: 0, f });
       o.km2 += v.km2 || 0; if (v.usaha) Object.values(v.usaha).forEach(u => { o.rp += u.rp; o.ha += u.ha.reduce((a, b) => a + b, 0); }); });
     const kec = Object.values(perKec).filter(o => o.km2 > 0).sort((a, b) => (b.rp - a.rp) || (b.km2 - a.km2));
@@ -336,13 +349,26 @@
       `<tr><td><b>Jumlah</b></td><td></td><td class="n"><b>${rupiah(Object.values(eko).reduce((a, e) => a + e.rp, 0))}</b></td></tr></tbody></table><p class="note">${G.lahan.catatan} Sumber lahan: ${G.lahan.sumber}.</p>`
       : `<p class="note">${G.lahan ? G.lahan.catatan : ''}</p>`;
     const kb = skTerbaik(), ub = kb && G.skenario[kb] === sk ? G.uji_2021.terbaik : null;
+    // Angka ringkasan mengikuti pilihan Wilayah (ringkasan per kabupaten dari server)
+    const T = { km2: sk.km2, tak_tahu_km2: sk.tak_tahu_km2, air_tetap_km2: sk.air_tetap_km2, hand_rendah_km2: sk.hand_rendah_km2, rp: null };
+    if (S.wil === 'BANJARBAKULA') {          // sebagian kecamatan saja: jumlahkan per desa
+      Object.keys(T).forEach(k => T[k] = 0); T.hand_rendah_km2 = null;
+      Object.entries(sk.desa).forEach(([kode, v]) => { const f = fiturDesa[kode]; if (!f || !diWil(f.properties.kab, f.properties.kec)) return;
+        T.km2 += v.km2 || 0; T.tak_tahu_km2 += v.tak_tahu_km2 || 0; T.air_tetap_km2 += v.air_tetap_km2 || 0;
+        if (v.usaha) Object.values(v.usaha).forEach(u => T.rp += u.rp); });
+      if (!eko) T.rp = null;
+    } else if (S.wil !== 'KALSEL' && sk.per_kab) {
+      Object.keys(T).forEach(k => T[k] = 0);
+      Object.entries(sk.per_kab).filter(([kab]) => diWil(kab)).forEach(([, v]) => Object.keys(T).forEach(k => T[k] += v[k] || 0));
+      if (!eko) T.rp = null;
+    } else T.rp = eko ? Object.values(eko).reduce((a, e) => a + e.rp, 0) : null;
     el.innerHTML = `<h3 style="margin-top:2px">${sk.label}</h3>
       ${ub ? `<p class="note">★ Skenario ini paling mirip pola banjir ${G.uji_2021.periode}: menangkap ${bbFmt(ub.POD * 100, 0)} % genangan yang terdeteksi Sentinel-1 (CSI ${bbFmt(ub.CSI, 2)}). Baca sebagai wilayah <b>rawan tergenang</b> bila sungai naik, bukan batas genangan yang pasti.</p>` : ''}
-      <div class="kv"><div><b>${bbFmt(sk.km2, 1)} km²</b><span>Tergenang (di Banjarbakula)</span></div><div><b>${bbFmt(sk.tak_tahu_km2, 1)} km²</b><span>Tidak diketahui</span></div>
-      <div><b>${eko ? rupiah(Object.values(eko).reduce((a, e) => a + e.rp, 0)) : '–'}</b><span>Taksiran kerugian</span></div></div>
-      ${sk.hand_rendah_km2 ? `<p class="note">${bbFmt(sk.hand_rendah_km2, 1)} km² di antaranya lahan yang hampir setinggi muka sungai (HAND ≤ 0,1 m — rawa/pasang surut, di bawah ketelitian DEM): rawan tergenang sejak kenaikan kecil.${G.uji_2021 && G.uji_2021.terbaik_tanpa_rendah ? ` Uji banjir ${G.uji_2021.periode} membuktikan lahan seperti ini banyak yang benar-benar tergenang — bila diabaikan, ketepatan peta turun (CSI ${bbFmt(G.uji_2021.terbaik.CSI, 2)} → ${bbFmt(G.uji_2021.terbaik_tanpa_rendah.CSI, 2)}).` : ''}</p>` : ''}
-      ${sk.air_tetap_km2 !== undefined ? `<p class="note">Air tetap (badan sungai, waduk, kolam; frekuensi air JRC ≥ 50 %) ${bbFmt(sk.air_tetap_km2, 1)} km² tidak dihitung sebagai genangan.</p>` : ''}
-      <h3>Kerugian lahan usaha masyarakat</h3>${ekoHtml}
+      <div class="kv"><div><b>${bbFmt(T.km2, 1)} km²</b><span>Tergenang (${NAMA_WIL()})</span></div><div><b>${bbFmt(T.tak_tahu_km2, 1)} km²</b><span>Tidak diketahui</span></div>
+      <div><b>${T.rp === null ? '–' : rupiah(T.rp)}</b><span>Taksiran kerugian</span></div></div>
+      ${T.hand_rendah_km2 ? `<p class="note">${bbFmt(T.hand_rendah_km2, 1)} km² di antaranya lahan yang hampir setinggi muka sungai (HAND ≤ 0,1 m — rawa/pasang surut, di bawah ketelitian DEM): rawan tergenang sejak kenaikan kecil.${G.uji_2021 && G.uji_2021.terbaik_tanpa_rendah ? ` Uji banjir ${G.uji_2021.periode} membuktikan lahan seperti ini banyak yang benar-benar tergenang — bila diabaikan, ketepatan peta turun (CSI ${bbFmt(G.uji_2021.terbaik.CSI, 2)} → ${bbFmt(G.uji_2021.terbaik_tanpa_rendah.CSI, 2)}).` : ''}</p>` : ''}
+      ${T.air_tetap_km2 !== undefined ? `<p class="note">Air tetap (badan sungai, waduk, kolam; frekuensi air JRC ≥ 50 %) ${bbFmt(T.air_tetap_km2, 1)} km² tidak dihitung sebagai genangan.</p>` : ''}
+      <h3>Kerugian lahan usaha masyarakat${S.wil !== 'KALSEL' ? ' <span class="note">(rincian per jenis: seluruh Kalsel)</span>' : ''}</h3>${ekoHtml}
       <h3>Per kecamatan</h3><table><thead><tr><th>Kecamatan</th><th class="n">km²</th><th class="n">ha usaha</th><th class="n">Kerugian</th></tr></thead><tbody>` +
       kec.map(o => `<tr data-rk="${kunciKec(o.f.properties)}" style="cursor:pointer"><td>${titleCase(o.f.properties.kec)}<br><span class="note">${titleCase(o.f.properties.kab)}</span></td><td class="n">${bbFmt(o.km2, 2)}</td><td class="n">${eko ? bbFmt(o.ha, 1) : '–'}</td><td class="n">${eko ? rupiah(o.rp) : '–'}</td></tr>`).join('') +
       `</tbody></table><h3>Status pos AWLR</h3><table><thead><tr><th>Pos</th><th>Status</th><th class="n">Δh</th></tr></thead><tbody>${pos}</tbody></table>${ujiHtml(G)}${metode}`;
@@ -411,7 +437,7 @@
       $('bbRiwSemua').onclick = () => { S.pilih = null; gambarTabel(); gambarBanjir(); };
       return;
     }
-    const rows = S.hasil.map(x => ({ x, r: R.kecamatan[kunciKec(x.kec)] })).filter(o => o.r)
+    const rows = S.hasil.filter(x => diWil(x.kec.kab, x.kec.kec)).map(x => ({ x, r: R.kecamatan[kunciKec(x.kec)] })).filter(o => o.r)
       .sort((a, c) => (c.r.n_banjir - a.r.n_banjir) || a.x.kec.kec.localeCompare(c.x.kec.kec));
     el.innerHTML = `<p class="note">Klik kecamatan untuk melihat daftar kejadian dan peluangnya. Periode ${(R.periode || []).join(' s.d. ')} · diperbarui ${new Date(R.generated).toLocaleDateString('id-ID')}.
       Hujan 7 hari kini = ${labelH7()}. ⚠ = dulu ≥ 50 % hujan setinggi ini disertai genangan luar biasa.</p>
@@ -478,7 +504,7 @@
     const sel = c => c.km2 === null ? '–' : `${bbFmt(c.km2, 2)} km²<br><span class="note">${pct(c.pct, 0)} lahan · ±${c.jiwa === null ? '–' : bbFmt(c.jiwa)} jiwa</span>`;
     const zonaHtml = tz ? `<table><thead><tr><th>Jenjang</th><th>HAND</th><th>GFI</th><th>Irisan</th></tr></thead><tbody>` +
       tz.map((r, i) => `<tr class="${h.pemicu.kelas === r.kelas ? 'aktif' : ''}"><td>${NAMA_Z[i]}</td><td>${sel(r.h)}</td><td>${sel(r.g)}</td><td>${sel(r.s)}</td></tr>`).join('') +
-      `</tbody></table><p class="note">Luas lahan landai (lereng < 5°, bukan air permanen): ${bbFmt(bbNum(zona.km2_lahan), 2)} km². Jenjang berwarna = yang sedang terpicu. Jiwa = penduduk Dukcapil × sebaran GHSL, taksiran.</p>`
+      `</tbody></table><p class="note">Luas lahan landai (lereng < 5°, bukan air permanen): ${bbFmt(bbNum(zona.km2_lahan), 2)} km². Jenjang berwarna = yang sedang terpicu. Jiwa = ${p.pend !== null && p.pend !== undefined ? 'penduduk Dukcapil × sebaran GHSL' : 'perkiraan GHSL 2020'}, taksiran.</p>`
       : '<div class="warn">Zona HAND/GFI desa ini belum dimuat (CSV dari skrip GEE).</div>';
     const risikoHtml = ri ? `<div class="kv">
         <div><b>${bbFmt(bbNum(ri.R), 3)}</b><span>Indeks R · ${ri.kelas_R || '–'}</span></div>
@@ -488,14 +514,9 @@
         <div><b>${pct(bbNum(ri.f_sawah))}</b><span>Lahan sawah</span></div><div><b>${pct(bbNum(ri.f_terbangun))}</b><span>Area terbangun</span></div></div>
         <p class="note">Indeks proksi (bukan kajian risiko resmi BNPB). Akuisisi S1 valid: ${bbFmt(bbNum(ri.n_obs))}.</p>`
       : `<p class="note">${S.risiko ? 'Desa ini tidak ada di berkas risiko.' : 'Belum dimuat. Muat <code>risiko_banjir_banjarbakula.csv</code> di tab Data & Kontak.'}</p>`;
-    $('bbPaneDesa').innerHTML = `
-      <div class="desa-h"><div><h2>${titleCase(p.desa)}</h2><div class="note">Kec. ${titleCase(p.kec)} · ${titleCase(p.kab)} · kode ${p.kode}</div></div>
-        <div class="row" style="margin:0"><button class="btn wa" id="bbWaDesa">WA desa</button><button class="btn" id="bbZoomDesa">Perbesar</button></div></div>
-      <div class="sec"><h3>Status peringatan saat ini</h3><p class="note" style="font-size:12.5px;color:#1f2933">${pem}</p>
-        <table><thead><tr><th>Metode zona</th><th>Status</th><th class="n">Zona aktif km²</th><th class="n">± Jiwa</th></tr></thead><tbody>${baris}</tbody></table>
-        <p class="note">Baris tebal = metode yang dipakai peta. Pemicu berlaku sekecamatan; zona berbeda per desa.</p></div>
-      <div class="sec"><h3>Zona genangan berjenjang${gfiCat}</h3>${zonaHtml}</div>
-      <div class="sec"><h3>Masyarakat <span class="note">(Dukcapil 2020 sem. 1)</span></h3>
+    const adaPend = p.pend !== null && p.pend !== undefined;
+    const popG = zona ? bbNum(zona.pop_ghsl) : null;
+    const masyarakatHtml = adaPend ? `      <div class="sec"><h3>Masyarakat <span class="note">(Dukcapil 2020 sem. 1)</span></h3>
         <div class="kv"><div><b>${bbFmt(p.pend)}</b><span>Penduduk (jiwa)</span></div><div><b>${bbFmt(p.kk)}</b><span>Kepala keluarga · ${bbFmt(pf.anggotaKk, 1)} jiwa/KK</span></div>
           <div><b>${bbFmt(p.lk)} / ${bbFmt(p.pr)}</b><span>Laki-laki / perempuan · rasio ${bbFmt(pf.rasioJk, 0)}</span></div>
           <div><b>${bbFmt(p.luas, 2)} km²</b><span>Luas wilayah (poligon)</span></div><div><b>${bbFmt(pf.kepadatan)}</b><span>Kepadatan (jiwa/km²)</span></div>
@@ -505,12 +526,24 @@
           <div><b>${bbFmt(p.l65)}</b><span>Lansia ≥ 65 th · ${pct(pf.pLansia)}</span></div></div>
         <p class="note">Balita + lansia: <b>${bbFmt(pf.rentan)} jiwa (${pct(pf.pRentan)})</b>. Data penyandang disabilitas dan ibu hamil tidak tersedia di sumber ini.</p>
         <h3>Mata pencaharian</h3>${pf.kerja ? batang(pf.kerja, [1, 2]) : '<p class="note">Tidak tersedia.</p>'}
-        <h3>Pendidikan</h3>${pf.pdd ? batang(pf.pdd) : '<p class="note">Tidak tersedia.</p>'}</div>
+        <h3>Pendidikan</h3>${pf.pdd ? batang(pf.pdd) : '<p class="note">Tidak tersedia.</p>'}</div>` : `<div class="sec"><h3>Masyarakat</h3>
+        <div class="kv"><div><b>${popG === null ? 'tidak diketahui' : '±' + bbFmt(popG)}</b><span>Perkiraan penduduk (GHSL 2020)</span></div>
+          <div><b>${bbFmt(p.luas, 2)} km²</b><span>Luas wilayah (poligon)</span></div>
+          <div><b>${popG === null || !p.luas ? '–' : bbFmt(popG / p.luas)}</b><span>Kepadatan perkiraan (jiwa/km²)</span></div></div>
+        <p class="note">Data penduduk rinci (KK, kelompok umur, pendidikan, mata pencaharian) baru tersedia untuk desa di Banjarbakula. Untuk desa ini dipakai perkiraan jiwa GHSL 2020 — belum tersedia, bukan nol.</p></div>`;
+    $('bbPaneDesa').innerHTML = `
+      <div class="desa-h"><div><h2>${titleCase(p.desa)}</h2><div class="note">Kec. ${titleCase(p.kec)} · ${titleCase(p.kab)} · kode ${p.kode}${p.jenis === 'sengketa' ? '<br><b>Wilayah sengketa batas</b> antar-desa (BIG 2020): tidak dimasukkan ke salah satu desa.' : p.jenis === 'tak_terdefinisi' ? '<br><b>Area tak terdefinisi</b> pada peta batas desa BIG 2020.' : ''}</div></div>
+        <div class="row" style="margin:0"><button class="btn wa" id="bbWaDesa">WA desa</button><button class="btn" id="bbZoomDesa">Perbesar</button></div></div>
+      <div class="sec"><h3>Status peringatan saat ini</h3><p class="note" style="font-size:12.5px;color:#1f2933">${pem}</p>
+        <table><thead><tr><th>Metode zona</th><th>Status</th><th class="n">Zona aktif km²</th><th class="n">± Jiwa</th></tr></thead><tbody>${baris}</tbody></table>
+        <p class="note">Baris tebal = metode yang dipakai peta. Pemicu berlaku sekecamatan; zona berbeda per desa.</p></div>
+      <div class="sec"><h3>Zona genangan berjenjang${gfiCat}</h3>${zonaHtml}</div>
+${masyarakatHtml}
       <div class="sec"><h3>Genangan dari muka air sungai</h3>${genDesaHtml(p)}</div>
       <div class="sec"><h3>Riwayat banjir di Kec. ${titleCase(p.kec)}</h3>${riwDesaHtml(h)}</div>
       <div class="sec"><h3>Pengamatan satelit</h3>${amatHtml}</div>
       <div class="sec"><h3>Indeks risiko proksi</h3>${risikoHtml}</div>
-      <p class="note">Batas & penduduk: Kemendagri/Dukcapil 2020 sem. 1. Zona: MERIT Hydro, JRC GSW, GHSL. Nilai indikatif.</p>`;
+      <p class="note">Batas desa: BIG (Kemendagri) Maret 2020. Penduduk rinci: Dukcapil 2020 sem. 1 (Banjarbakula); lainnya GHSL 2020. Zona: MERIT Hydro, JRC GSW, GHSL. Nilai indikatif.</p>`;
     $('bbWaDesa').onclick = () => waDesa(p.kode);
     $('bbZoomDesa').onclick = () => peta.fitBounds(L.geoJSON(fiturDesa[p.kode]).getBounds(), { maxZoom: 15 });
   }
@@ -528,7 +561,7 @@
     const r = {}; p.data.forEach(x => r[String(x.kode).replace(/\.0$/, '').padStart(10, '0')] = x);
     S.risiko = r;
     const cocok = BB_DESA.features.filter(f => r[f.properties.kode]).length;
-    $('bbRisikoInfo').textContent = `${sumber}: ${cocok}/592 desa cocok`;
+    $('bbRisikoInfo').textContent = `${sumber}: ${cocok}/${BB_DESA.features.length} desa cocok`;
     if (S.desaPilih) gambarDetailDesa();
   }
 
@@ -542,7 +575,7 @@
     S.zona = z;
     const r0 = p.data[0] || {};
     S.zonaInfo = { n: cocok, gfiKalibrasi: r0.gfi_status === 'terkalibrasi', gfiBelum: r0.gfi_status === 'belum_dihitung', ambang: r0.gfi_ambang, dibuat: r0.dibuat_utc, sumber: r0.sumber || 'GEE HAND+GFI per desa' };
-    $('bbZonaInfo').textContent = `${sumber}: ${cocok}/592 desa cocok · dibuat ${S.zonaInfo.dibuat || '?'} · ${S.zonaInfo.sumber} · GFI ${S.zonaInfo.gfiBelum ? 'belum dihitung' : S.zonaInfo.gfiKalibrasi ? 'terkalibrasi' : 'padanan luas HAND (belum terkalibrasi)'}` +
+    $('bbZonaInfo').textContent = `${sumber}: ${cocok}/${BB_DESA.features.length} desa cocok · dibuat ${S.zonaInfo.dibuat || '?'} · ${S.zonaInfo.sumber} · GFI ${S.zonaInfo.gfiBelum ? 'belum dihitung' : S.zonaInfo.gfiKalibrasi ? 'terkalibrasi' : 'padanan luas HAND (belum terkalibrasi)'}` +
       (p.peringatan.length ? ' · ' + p.peringatan.length + ' peringatan baris' : '');
     render();
   }
@@ -735,6 +768,19 @@
   $('bbApiInfo').innerHTML = BB_CONFIG.waApi.aktif
     ? `Aktif lewat <code>${BB_CONFIG.waApi.endpoint}</code>. Pesan inisiatif bisnis wajib memakai templat yang sudah disetujui Meta.`
     : 'Belum dikonfigurasi. Tombol "Kirim otomatis" tetap tampil tetapi nonaktif. Setelah punya akun WhatsApp Business Platform: isi <code>wa_kirim.php</code>, unggah ke server, lalu set <code>BB_CONFIG.waApi.aktif = true</code>.';
+  /* Pilihan wilayah */
+  const nKec = w => BB_KEC.filter(k => bbDalamWilayah(k.kab, w, k.kec)).length;
+  $('bbWil').innerHTML = `<option value="KALSEL">Seluruh Kalsel (${BB_KEC.length} kec.)</option><option value="BANJARBAKULA">Banjarbakula (${nKec('BANJARBAKULA')} kec.)</option>` +
+    KAB.map(k => `<option value="${k}">${titleCase(k)} (${nKec(k)} kec.)</option>`).join('');
+  $('bbWil').value = S.wil;
+  const tulisSub = () => { const fs = BB_DESA.features.filter(f => diWil(f.properties.kab, f.properties.kec) && f.properties.jenis !== 'sengketa' && f.properties.jenis !== 'tak_terdefinisi');
+    $('bbSub').textContent = `${NAMA_WIL()}: ${bbFmt(fs.length)} desa/kelurahan · ${kecWil().length} kecamatan · zona HAND/GFI × pemicu TMA AWLR & hujan 72 jam`; };
+  tulisSub();
+  $('bbWil').onchange = e => {
+    S.wil = e.target.value; simpan(KUNCI.wil, S.wil);
+    try { history.replaceState(null, '', S.wil === 'KALSEL' ? location.pathname + location.search : '#wil=' + encodeURIComponent(S.wil)); } catch (er) { /* file:// */ }
+    S.pilih = null; tulisSub(); fitWil(); gambarKontak(); render();
+  };
   gambarKontak(); gambarRiwayat(); gambarAwlr(); render();
   window.BB_UI = { peta, bukaDesa, fiturDesa };
   muatOtomatis(); muatHujan();

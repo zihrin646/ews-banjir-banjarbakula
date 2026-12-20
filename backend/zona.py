@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-zona.py — zona rawan genangan HAND + GFI per desa (592) untuk EWS Banjarbakula.
+zona.py — zona rawan genangan HAND + GFI per desa se-Kalimantan Selatan (±2.600 desa/kelurahan/wilayah sengketa).
 
 Port Python dari gee_zona_hand_gfi_desa_banjarbakula.js. Keluaran CSV dengan
 kolom yang sama, sehingga HTML membacanya tanpa perubahan:
@@ -12,7 +12,7 @@ GFI = ln(hr/H), hr = a·A^n, A = focal_max 'upa' MERIT radius 2 km (km²),
 H = max(HAND, 0,05 m) — SAMA dengan gee_validasi_banjir2021.js, supaya ambang
 hasil validasi berlaku langsung. Pendekatan, bukan GFI baku.
 Ambang GFI: manual (config zona.gfi_ambang_manual, dari validasi) atau, bila
-kosong, dipadankan LUASNYA dengan zona HAND se-Banjarbakula (belum terkalibrasi).
+kosong, dipadankan LUASNYA dengan zona HAND se-Kalsel (belum terkalibrasi).
 """
 import csv
 import datetime as dt
@@ -25,10 +25,13 @@ KOLOM = (["kode", "desa", "kec", "kab", "km2_lahan"] + ["km2_" + n for n in NAMA
          ["pop_" + n for n in NAMA] + ["gfi_ambang", "gfi_status", "sumber", "dibuat_utc"])
 
 
-def bangun(ee, cfg):
+def bangun(ee, cfg, desa_gj=None, ambang_tetap=None):
+    """desa_gj: subset desa (satu kabupaten); ambang_tetap: ambang GFI yang sudah dihitung untuk
+    SELURUH wilayah, supaya tiap potongan memakai ambang yang sama."""
     Z = cfg["zona"]
-    desa = fc_dari_geojson(ee, muat_geojson("desa_ee.geojson"), ["kode", "desa", "kec", "kab"])
-    geom = desa.geometry()
+    semua = muat_geojson("desa_ee.geojson")
+    desa = fc_dari_geojson(ee, desa_gj or semua, ["kode", "desa", "kec", "kab"])
+    geom = fc_dari_geojson(ee, muat_geojson("kecamatan_ee.geojson"), ["kec"]).geometry()
     merit = ee.Image("MERIT/Hydro/v1_0_1")
     hand, upa = merit.select("hnd"), merit.select("upa")
     lereng = ee.Terrain.slope(merit.select("elv"))
@@ -47,7 +50,9 @@ def bangun(ee, cfg):
     gfi = A.pow(Z["gfi_n"]).multiply(Z["gfi_a"]).divide(hand.max(Z["gfi_h_lantai"])).log().rename("gfi")
 
     skala = Z["skala_m"]
-    if Z.get("gfi_ambang_manual"):
+    if ambang_tetap is not None:
+        ambang, status = ee.List(list(ambang_tetap[0])), ambang_tetap[1]
+    elif Z.get("gfi_ambang_manual"):
         ambang = ee.List(Z["gfi_ambang_manual"])
         status = "terkalibrasi"
     else:
@@ -74,14 +79,16 @@ def bangun(ee, cfg):
         .rename(NAMA).unmask(0)
 
     km2 = zona.addBands(domain.rename("dom").unmask(0)).multiply(ee.Image.pixelArea()).divide(1e6) \
-        .reduceRegions(collection=desa, reducer=ee.Reducer.sum(), scale=skala, tileScale=8)
+        .reduceRegions(collection=desa, reducer=ee.Reducer.sum(), scale=skala, tileScale=8) \
+        .map(lambda f: ee.Feature(None, f.toDictionary()))
     frac = zona.reproject(crs="EPSG:32750", scale=skala) \
         .reduceResolution(reducer=ee.Reducer.mean(), maxPixels=1024).reproject(pop.projection())
     pop_img = frac.multiply(pop).rename(["pop_" + n for n in NAMA]).addBands(pop.rename("pop_ghsl"))
     pend = pop_img.reduceRegions(collection=desa, reducer=ee.Reducer.sum(),
                                  # GHSL memakai Mollweide (ESRI:54009) yang didefinisikan lewat WKT:
                                  # projection().crs() bernilai null -> pakai objek Projection-nya.
-                                 crs=pop.projection(), tileScale=8)
+                                 crs=pop.projection(), tileScale=8) \
+        .map(lambda f: ee.Feature(None, f.toDictionary()))
     return {"km2": km2, "pop": pend, "ambang": ambang, "status": status}
 
 
@@ -111,5 +118,14 @@ def rakit_csv(km2_info, pop_info, ambang, status):
 
 
 def hitung(ee, cfg):
-    g = bangun(ee, cfg)
-    return rakit_csv(g["km2"].getInfo(), g["pop"].getInfo(), g["ambang"].getInfo(), g["status"])
+    """Ambang GFI dihitung sekali untuk seluruh wilayah; statistik per desa diminta per
+    kabupaten (±2.600 desa se-Kalsel dalam satu getInfo berisiko melewati batas waktu EE)."""
+    from ee_umum import per_kab, gabung_info
+    g = bangun(ee, cfg, desa_gj={"type": "FeatureCollection", "features": []})
+    ambang = g["ambang"].getInfo()
+    km2, pop = [], []
+    for kab, gj in per_kab(muat_geojson("desa_ee.geojson")):
+        h = bangun(ee, cfg, desa_gj=gj, ambang_tetap=(ambang, g["status"]))
+        km2.append(h["km2"].getInfo()); pop.append(h["pop"].getInfo())
+        print("zona: %s · %d desa" % (kab, len(gj["features"])), flush=True)
+    return rakit_csv(gabung_info(km2), gabung_info(pop), ambang, g["status"])

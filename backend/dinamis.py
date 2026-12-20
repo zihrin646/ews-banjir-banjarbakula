@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-dinamis.py — data harian EWS Banjir Banjarbakula dari Earth Engine.
+dinamis.py — data harian EWS Banjir Kalimantan Selatan dari Earth Engine.
 
 Port Python dari gee_ews_banjir_kalsel.js (versi 25 Nov 2026), dengan semua
 pengamannya dipertahankan:
@@ -23,14 +23,15 @@ CAKUPAN_MIN = 0.5      # fraksi desa yang harus teramati SAR agar nilainya dipak
 TIDAK_ADA = "tidak ada"
 
 
-def bangun(ee, cfg, now_ms=None):
-    """Susun graf komputasi (tanpa getInfo). Dipisah supaya bisa diuji."""
+def bangun(ee, cfg, now_ms=None, desa_gj=None):
+    """Susun graf komputasi (tanpa getInfo). Dipisah supaya bisa diuji.
+    desa_gj: subset desa (mis. satu kabupaten); default semua desa."""
     S, Hj = cfg["sar"], cfg["hujan"]
     now = ee.Date(now_ms if now_ms is not None else int(time.time() * 1000))
     H24, H72 = now.advance(-24, "hour"), now.advance(-72, "hour")
 
     kec = fc_dari_geojson(ee, muat_geojson("kecamatan_ee.geojson"), ["kab", "kec"])
-    desa = fc_dari_geojson(ee, muat_geojson("desa_ee.geojson"), ["kode"])
+    desa = fc_dari_geojson(ee, desa_gj or muat_geojson("desa_ee.geojson"), ["kode"])
     aoi = kec.geometry().bounds().buffer(5000)
 
     imerg = ee.ImageCollection("NASA/GPM_L3/IMERG_V07")
@@ -145,7 +146,8 @@ def bangun(ee, cfg, now_ms=None):
         teramati.multiply(km2).rename("s1_teramati_km2"),
         km2.rename("luas_km2"),
     ])
-    statistik_desa = luas.reduceRegions(collection=desa, reducer=ee.Reducer.sum(), scale=40, tileScale=8)
+    statistik_desa = luas.reduceRegions(collection=desa, reducer=ee.Reducer.sum(), scale=40, tileScale=8) \
+        .map(lambda f: ee.Feature(None, f.toDictionary()))          # tanpa geometri: muatan kecil
 
     # Penanda TIDAK_ADA (teks), bukan None: di klien Python, None sebagai argumen
     # ee.Algorithms bisa terbaca "argumen tidak diisi". Diubah ke null di rakit().
@@ -199,5 +201,17 @@ def rakit(kec_info, desa_info, meta):
 
 
 def hitung(ee, cfg):
-    g = bangun(ee, cfg)
-    return rakit(g["kec"].getInfo(), g["desa"].getInfo(), g["meta"].getInfo())
+    """Hujan per kecamatan + meta sekali; genangan SAR per desa diminta PER KABUPATEN
+    (se-Kalsel ±2.600 desa dalam satu getInfo berisiko melewati batas waktu EE).
+    Waktu acuan 'now' dibekukan supaya semua potongan memakai jendela yang sama."""
+    from ee_umum import per_kab, gabung_info
+    now_ms = int(time.time() * 1000)
+    g = bangun(ee, cfg, now_ms=now_ms, desa_gj={"type": "FeatureCollection", "features": []})
+    kec_info, meta = g["kec"].getInfo(), g["meta"].getInfo()
+    potongan = []
+    for kab, gj in per_kab(muat_geojson("desa_ee.geojson")):
+        try:
+            potongan.append(bangun(ee, cfg, now_ms=now_ms, desa_gj=gj)["desa"].getInfo())
+        except Exception as e:      # satu kabupaten gagal -> desanya 'tidak diketahui', bukan 0
+            print("dinamis: SAR per desa %s GAGAL: %s" % (kab, str(e)[:200]), flush=True)
+    return rakit(kec_info, gabung_info(potongan), meta)

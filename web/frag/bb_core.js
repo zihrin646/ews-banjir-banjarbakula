@@ -1,4 +1,4 @@
-/* === BB-CORE:BEGIN === Modul uji EWS Banjarbakula — logika murni (tanpa DOM)
+/* === BB-CORE:BEGIN === EWS Banjir Kalimantan Selatan — logika murni (tanpa DOM)
  * Diuji oleh tests/uji_bb.js. Prinsip proyek yang ditanam:
  *  - nol bukan netral: data hilang = null = "tidak diketahui", BUKAN aman;
  *  - TMA basi TIDAK digugurkan (menggugurkannya menurunkan level saat air tinggi),
@@ -16,6 +16,14 @@ const BB_CONFIG = {
 const BB_LEVEL = ['Normal', 'Waspada', 'Siaga', 'Awas'];
 const BB_RIW_PELUANG = 0.5;   // ⚠ riwayat bila >= 50 % pemotretan dengan hujan 7 hari setinggi ini disertai genangan luar biasa
 const BB_METODE = { h: 'HAND', g: 'GFI', s: 'HAND ∩ GFI' };
+/* Pilihan wilayah: seluruh Kalsel, kawasan Banjarbakula (47 kecamatan wilayah uji awal — bukan
+   lima kabupaten/kota utuh), atau satu kabupaten/kota. Kunci = 'KAB|KEC'. */
+const BB_BANJARBAKULA = new Set(["BANJAR|ALUH ALUH", "BANJAR|ARANIO", "BANJAR|ASTAMBUL", "BANJAR|BERUNTUNG BARU", "BANJAR|GAMBUT", "BANJAR|KARANG INTAN", "BANJAR|KERTAK HANYAR", "BANJAR|MARTAPURA", "BANJAR|MARTAPURA BARAT", "BANJAR|MARTAPURA TIMUR", "BANJAR|MATARAMAN", "BANJAR|SUNGAI TABUK", "BANJAR|TATAH MAKMUR", "BARITO KUALA|ALALAK", "BARITO KUALA|ANJIR MUARA", "BARITO KUALA|ANJIR PASAR", "BARITO KUALA|BARAMBAI", "BARITO KUALA|BELAWANG", "BARITO KUALA|CERBON", "BARITO KUALA|JEJANGKIT", "BARITO KUALA|MANDASTANA", "BARITO KUALA|MARABAHAN", "BARITO KUALA|MEKARSARI", "BARITO KUALA|RANTAU BADAUH", "BARITO KUALA|TABUNGANEN", "BARITO KUALA|TAMBAN", "KOTA BANJARBARU|BANJARBARU SELATAN", "KOTA BANJARBARU|BANJARBARU UTARA", "KOTA BANJARBARU|CEMPAKA", "KOTA BANJARBARU|LANDASAN ULIN", "KOTA BANJARBARU|LIANG ANGGANG", "KOTA BANJARMASIN|BANJARMASIN BARAT", "KOTA BANJARMASIN|BANJARMASIN SELATAN", "KOTA BANJARMASIN|BANJARMASIN TENGAH", "KOTA BANJARMASIN|BANJARMASIN TIMUR", "KOTA BANJARMASIN|BANJARMASIN UTARA", "TANAH LAUT|BAJUIN", "TANAH LAUT|BATI BATI", "TANAH LAUT|BATU AMPAR", "TANAH LAUT|BUMI MAKMUR", "TANAH LAUT|JORONG", "TANAH LAUT|KINTAP", "TANAH LAUT|KURAU", "TANAH LAUT|PANYIPATAN", "TANAH LAUT|PELAIHARI", "TANAH LAUT|TAKISUNG", "TANAH LAUT|TAMBANG ULANG"]);
+function bbDalamWilayah(kab, wil, kec) {
+  if (!wil || wil === 'KALSEL') return true;
+  if (wil === 'BANJARBAKULA') return kec === undefined ? false : BB_BANJARBAKULA.has(kab + '|' + kec);
+  return kab === wil;
+}
 
 function bbNorm(s) { return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 function bbNum(v) {
@@ -175,6 +183,13 @@ function bbPemicu(levelTma, hujan72) {
   return { kelas, status: BB_LEVEL[kelas], sebab, lengkap: levelTma !== null && kh !== null };
 }
 
+/* Taksiran jiwa di zona: penduduk Dukcapil × sebaran GHSL bila data desa ada (Banjarbakula);
+   selain itu langsung jumlah jiwa GHSL di zona. null bila tak terbaca (bukan 0). */
+function bbJiwa(desa, popZ, popT) {
+  if (popZ === null || popZ === undefined) return null;
+  if (desa && desa.pend !== null && desa.pend !== undefined) return popT ? Math.round(desa.pend * popZ / popT) : null;
+  return Math.round(popZ);
+}
 /* Dampak satu desa pada metode m ('h','g','s'). zona = baris CSV GEE atau undefined. */
 function bbDampakDesa(desa, zona, pemicu, m) {
   const out = { level: pemicu.kelas, km2: null, jiwa: null, bendera: [] };
@@ -193,7 +208,7 @@ function bbDampakDesa(desa, zona, pemicu, m) {
   const popZ = bbNum(zona['pop_' + m + pemicu.kelas]);
   const popT = bbNum(zona.pop_ghsl);
   out.km2 = km2;
-  out.jiwa = (popZ !== null && popT && desa.pend) ? Math.round(desa.pend * popZ / popT) : null;
+  out.jiwa = bbJiwa(desa, popZ, popT);
   if (km2 === null) { out.status = 'terpicu, zona tak terbaca'; out.bendera.push('kolom zona kosong'); }
   else if (km2 <= 0) { out.status = 'terpicu, zona tak terpetakan'; out.bendera.push('⚑ zona 0 km²'); out.level = 0; }
   else out.status = BB_LEVEL[pemicu.kelas];
@@ -341,7 +356,7 @@ function bbTabelZona(desa, zona) {
     ['h', 'g', 's'].forEach(m => {
       const km2 = bbNum(zona['km2_' + m + k]), pz = bbNum(zona['pop_' + m + k]);
       r[m] = { km2, pct: km2 !== null && lahan ? km2 / lahan : null,
-        jiwa: pz !== null && popT && desa.pend ? Math.round(desa.pend * pz / popT) : null };
+        jiwa: bbJiwa(desa, pz, popT) };
     });
     return r;
   });
@@ -373,7 +388,9 @@ function bbPesanDesa(p, ringkas, ctx) {
     ' | ' + (ctx.hujan72 === null ? 'hujan 72 jam tidak tersedia' : `hujan ${ctx.modeHujan} 72 jam ${bbFmt(ctx.hujan72)} mm`));
   if (lv > 0) L.push(`Zona genangan aktif (${BB_METODE[ctx.metode]}): ±${bbFmt(d.km2, 2)} km², ±${bbFmt(d.jiwa)} jiwa`);
   else L.push(`Status: ${d.status}`);
-  L.push(`Penduduk ${bbFmt(p.pend)} jiwa (${bbFmt(p.kk)} KK); balita+lansia ±${bbFmt(pr.rentan)} jiwa perlu didahulukan.`);
+  if (p.pend !== null && p.pend !== undefined)
+    L.push(`Penduduk ${bbFmt(p.pend)} jiwa (${bbFmt(p.kk)} KK); balita+lansia ±${bbFmt(pr.rentan)} jiwa perlu didahulukan.`);
+  else L.push('Data penduduk rinci desa ini belum tersedia; jiwa di atas perkiraan GHSL 2020.');
   L.push('', '_Model indikatif (EWS Banjir Kalsel). Konfirmasi ke BPBD setempat._');
   return { level: lv, teks: L.join('\n') };
 }
@@ -382,4 +399,4 @@ if (typeof module !== 'undefined') module.exports = { BB_CONFIG, BB_LEVEL, bbCsv
   bbRasio, bbTmaKecamatan, bbKelasHujan, bbPemicu, bbDampakDesa, bbHujan72, bbPesanKecamatan, bbNomorWa,
   bbTautanWa, bbPerluKirim, bbKesegaran, bbUmurJam, bbNum, titleCase,
   bbRingkasDesa, bbTabelZona, bbProfilDesa, bbPesanDesa, bbHujanSkenario, bbMarginHujan,
-  bbRiwayatBanding, bbRiwayatKalimat, bbHujan7, BB_RIW_PELUANG };
+  bbRiwayatBanding, bbRiwayatKalimat, bbHujan7, BB_RIW_PELUANG, bbJiwa, BB_BANJARBAKULA, bbDalamWilayah };

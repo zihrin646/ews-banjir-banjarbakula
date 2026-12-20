@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rakit ews_banjarbakula_uji.html dari fragmen di frag/ + data/ (pola sama dengan
+"""Rakit halaman EWS Banjir Kalimantan Selatan dari fragmen di frag/ + data/ (pola sama dengan
 tools/build_terpadu.py: jangan sunting HTML hasil rakitan, sunting fragmennya).
 
   python build_bb.py            -> ews_banjarbakula_uji.html (CRLF, siap di-diff di Windows)
@@ -48,8 +48,8 @@ def main():
 
     data = (
         "/* === BB-DATA:BEGIN === dibangkitkan build_bb.py dari data/ */\n"
-        f"const BB_DESA={baca('data/desa_banjarbakula.min.geojson')};\n"
-        f"const BB_KEC={baca('data/kecamatan_banjarbakula.json')};\n"
+        f"const BB_DESA={baca('data/desa_kalsel.min.geojson')};\n"
+        f"const BB_KEC={baca('data/kecamatan_kalsel.json')};\n"
         f"const BB_KEC_GARIS={baca('data/kecamatan_garis.min.geojson')};\n"
         f"const BB_AWLR_TERTANAM={opsional('data/awlr_titik.json')};\n"
         f"const BB_ZONA_TERTANAM={opsional('data/zona_desa_banjarbakula.csv', teks=True)};\n"
@@ -59,7 +59,7 @@ def main():
     html = f"""<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EWS Banjir — Uji Banjarbakula</title>
+<title>EWS Banjir — Kalimantan Selatan</title>
 {css}
 <style>
 html,body{{margin:0;height:100%}}

@@ -1,5 +1,5 @@
 {
-  "_catatan": "Parameter EWS Banjir Banjarbakula. Ubah lewat web GitHub; push ke config/ memicu terbit ulang halaman. Zona & validasi baru dihitung ulang bila workflow dijalankan manual dengan mode zona/validasi.",
+  "_catatan": "Parameter EWS Banjir Kalimantan Selatan. Ubah lewat web GitHub; push ke config/ memicu terbit ulang halaman. Zona & validasi baru dihitung ulang bila workflow dijalankan manual dengan mode zona/validasi.",
   "sar": {"drop_db": 3, "abs_db": -18, "slope_max": 5, "hand_max": 15, "gsw_perm": 50, "conn_min": 8,
           "era_mulai": "2025-04-01", "hari_setelah": 12, "baseline_hari": [90, 14]},
   "hujan": {"api_decay": 0.88, "api_hari": 15, "gfs_jam": 72},
@@ -10,9 +10,9 @@
               "skala_m": 60, "cakupan_min": 0.5, "frac_maks": 0.98, "min_sampel_bulan": 3,
               "anomali_min": 0.05, "banjir_km2_min": 1.0, "hujan7_min": 20,
               "tetangga_km": 15, "min_kejadian": 3, "ambang_mm": [50, 75, 100, 125, 150, 200, 250, 300],
-              "anggaran_menit": 75},
+              "anggaran_menit": 75, "anggaran_menit_harian": 20},
   "medan": {"buffer_deg": 0.05, "upa_min_km2": 5},
-  "genangan": {"radius_tancap_km": 2.0, "radius_alur_km": 20, "tma_maks_jam": 48, "skenario_m": [0.5, 1.0, 1.5, 2.0], "air_tetap_pct": 50, "hand_rendah_cm": 10},
+  "genangan": {"radius_tancap_km": 2.0, "radius_alur_km": 20, "tma_maks_jam": 48, "skenario_m": [0.5, 1.0, 1.5, 2.0], "air_tetap_pct": 50, "hand_rendah_cm": 10, "png_faktor": 3},
   "ekonomi": {
     "_catatan": "Nilai INDIKATIF. Ganti dengan angka BPS/Distan/BPBD kab-kota bila ada. rusak = fraksi nilai yang hilang pada kelas kedalaman [<=0,5 m, 0,5-1 m, 1-2 m, >2 m].",
     "rumah_per_ha_permukiman": 20,

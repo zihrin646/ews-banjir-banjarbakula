@@ -2,7 +2,7 @@
 """
 medan.py — data medan statis untuk genangan berbasis AWLR (dihitung SEKALI, disimpan di cache).
 
-Mengapa begini (dataran rendah & rawa Banjarbakula):
+Mengapa begini (dataran rendah & rawa Kalsel):
   · Arah aliran diambil dari MERIT Hydro 90 m (jaringan sungainya sudah dikoreksi secara hidrologis).
     Menghitung ulang arah aliran dari FABDEM di rawa yang hampir datar menghasilkan alur acak.
   · Ketinggian dari FABDEM 30 m (Copernicus GLO-30 dengan bias pohon & bangunan dihapus;
@@ -133,17 +133,37 @@ def muka_alur(z30, alur90):
     return np.where(alur90, zmin, np.nan).ravel()
 
 
+def tujuan_blok(drain90, w90, r0, r1, W30):
+    """Sel alur tujuan (indeks 90 m) untuk baris 30 m r0..r1, tanpa larik indeks int64 penuh:
+    tiap sel 90 m diulang 3×3 (grid 30 m bersarang tepat di dalam grid 90 m)."""
+    d2 = drain90.reshape(-1, w90)
+    a, b = r0 // 3, (r1 + 2) // 3
+    blok = np.repeat(np.repeat(d2[a:b], 3, axis=0), 3, axis=1)
+    o = r0 - a * 3
+    return blok[o:o + (r1 - r0), :W30]
+
+
+BLOK_BARIS = 1152          # kelipatan 3; ±10 juta piksel per potongan pada grid se-Kalsel
+
+
+def baris_blok(H, n=None):
+    """Potongan baris (kelipatan 3) supaya larik 30 m se-Kalsel (±100 juta piksel) diproses bertahap."""
+    n = n or BLOK_BARIS
+    for r0 in range(0, H, n):
+        yield r0, min(H, r0 + n)
+
+
 def hitung_hand(z30, drain90, zalur90, w90):
     """HAND 30 m (cm, int16). Piksel yang jalurnya tak sampai alur atau tanpa tinggi -> NODATA."""
     H30, W30 = z30.shape
-    r = (np.arange(H30) // 3)[:, None]
-    c = (np.arange(W30) // 3)[None, :]
-    induk = r * w90 + c
-    tujuan = drain90[induk]
-    zt = np.where(tujuan >= 0, zalur90[np.clip(tujuan, 0, None)], np.nan)
-    hand = (z30 - zt) * 100.0
-    hand = np.where(np.isfinite(hand), np.clip(hand, 0, 30000), NODATA)
-    return hand.astype(np.int16)
+    zal = zalur90.astype(np.float32)
+    keluar = np.empty((H30, W30), dtype=np.int16)
+    for r0, r1 in baris_blok(H30):
+        tujuan = tujuan_blok(drain90, w90, r0, r1, W30)
+        zt = np.where(tujuan >= 0, zal[np.clip(tujuan, 0, None)], np.float32(np.nan))
+        hand = (z30[r0:r1] - zt) * np.float32(100.0)
+        keluar[r0:r1] = np.where(np.isfinite(hand), np.clip(hand, 0, 30000), NODATA).astype(np.int16)
+    return keluar
 
 
 def tancap_pos(pos, g, alur90, upa90, radius_km=2.0):
@@ -180,8 +200,19 @@ def rasterkan_desa(gj, g):
 
     def px(cincin):
         return [((x - g["barat"]) / RES30, (g["utara"] - y) / RES30) for x, y in cincin]
-    for i, f in enumerate(gj["features"]):
+    def luas(f):                       # luas kasar (derajat²) dari cincin luar
         geo = f["geometry"]
+        polis = [geo["coordinates"]] if geo["type"] == "Polygon" else geo["coordinates"]
+        tot = 0.0
+        for poli in polis:
+            xs, ys = zip(*[(p[0], p[1]) for p in poli[0]])
+            tot += abs(sum(xs[k] * ys[k + 1] - xs[k + 1] * ys[k] for k in range(len(xs) - 1))) / 2
+        return tot
+    # Yang besar dulu: desa/sengketa kecil yang berada di LUBANG desa lain (enklave) digambar
+    # belakangan, sehingga tidak tertimpa isian -1 lubang tetangganya.
+    urutan = sorted(range(len(gj["features"])), key=lambda i: -luas(gj["features"][i]))
+    for i in urutan:
+        geo = gj["features"][i]["geometry"]
         polis = [geo["coordinates"]] if geo["type"] == "Polygon" else geo["coordinates"]
         for poli in polis:
             d.polygon(px(poli[0]), fill=i)

@@ -1,7 +1,10 @@
-# EWS Banjir Banjarbakula — versi publik (GitHub Actions + GitHub Pages)
+# EWS Banjir Kalimantan Selatan — versi publik (GitHub Actions + GitHub Pages)
 
-Peringatan dini banjir per desa/kelurahan untuk 47 kecamatan Kawasan Metropolitan
-Banjarbakula (Permen ATR/BPN 7/2025). Polanya sama dengan IndeksKAR: **tidak ada yang
+Peringatan dini banjir per desa/kelurahan untuk **seluruh Kalimantan Selatan**: 13 kabupaten/kota,
+153 kecamatan, 2.005 desa/kelurahan (+ wilayah sengketa batas dan area tak terdefinisi sebagai
+fitur tersendiri). Kawasan Metropolitan Banjarbakula (47 kecamatan, Permen ATR/BPN 7/2025) —
+wilayah uji awal — tetap tersedia sebagai pilihan **Wilayah** di halaman, begitu pula tiap
+kabupaten/kota. Polanya sama dengan IndeksKAR: **tidak ada yang
 dijalankan di laptop dan tanpa biaya**. GitHub Actions menghitung data dengan Earth
 Engine sesuai jadwal, menyimpan hasilnya sebagai berkas statis di GitHub Pages, dan
 halaman publik hanya membaca berkas itu.
@@ -12,12 +15,27 @@ halaman publik hanya membaca berkas itu.
 | Hujan IMERG 24/72 j, prakiraan GFS 72 j, API, lengas SMAP per kecamatan; genangan Sentinel-1 per desa | GitHub Actions + EE | 05:30, 11:30, 17:30 WITA |
 | Zona HAND/GFI per desa | GitHub Actions + EE | Manual (sekali, atau bila parameter berubah) |
 | Validasi HAND/GFI/gabungan vs banjir Jan 2021 (Kalsel + Banjarbakula) | GitHub Actions + EE | Manual (sekali) |
+| Riwayat genangan Sentinel-1 2017–kini per kecamatan | GitHub Actions + EE | Manual; bila belum lengkap (mis. sesudah wilayah diperluas) dicicil ±20 menit tiap run terjadwal |
+| Genangan dari muka air sungai (AWLR + FABDEM, HAND-FIM) | GitHub Actions, tanpa EE (cache medan) | Tiap run; cache dibangun sekali oleh mode `medan`/`semua` |
 | Peta, pemicu, simulasi hujan naik, detail desa, tombol WA | Peramban pengunjung | Real-time |
 
 Alamat setelah aktif:
 - Halaman: `https://zihrin.github.io/ews-banjir-banjarbakula/`
 - Data: `…/api/tma.json` · `…/api/dinamis.json` · `…/api/zona_desa.csv` · `…/api/validasi.json`
 - Ringkasan jalannya pekerjaan terakhir: `…/status.json`
+
+## Batas wilayah
+
+Batas desa: shapefile Batas Desa/Kelurahan BIG Maret 2020 (`desa_kalsel_maret_2020.shp`), nama
+kecamatan dari daftar kode Kemendagri (github.com/cahyadsn/wilayah, MIT). Data penduduk rinci
+(Dukcapil 2020 sem. 1) baru ada untuk desa Banjarbakula; desa lain memakai perkiraan jiwa GHSL 2020
+dan rinciannya ditandai "belum tersedia". Untuk membangun ulang berkas batas:
+
+    python backend/tools/siapkan_wilayah.py <desa_kalsel_maret_2020.shp> <wilayah_2020.sql>
+
+Keluarannya `backend/data/desa_ee.geojson`, `backend/data/kecamatan_ee.geojson`,
+`web/data/desa_kalsel.min.geojson`, `web/data/kecamatan_kalsel.json`, `web/data/kecamatan_garis.min.geojson`.
+Mengganti berkas batas otomatis membangun ulang cache medan dan riwayat; jalankan mode **semua** sekali.
 
 ## Pemasangan (sekali saja)
 

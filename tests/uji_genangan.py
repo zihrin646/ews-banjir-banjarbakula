@@ -97,4 +97,14 @@ cek('U2 CSI terbaik >= 0,9', u['terbaik']['CSI'] >= 0.9, True)
 cek('U3 skenario s100 FAR > s050 FAR', u['skenario']['s100']['FAR'] > u['skenario']['s050']['FAR'], True)
 cek('U4 per kabupaten ada', len(u['per_kab']) >= 1, True)
 cek('U5 tanpa acuan -> tidak ada uji', 'uji_2021' in out, False)
+# Pemrosesan per potongan baris harus memberi hasil identik dengan satu potongan utuh
+blok_lama = medan.BLOK_BARIS
+medan.BLOK_BARIS = 9
+handB = medan.hitung_hand(z30, dr, zal, W)
+cek('B1 HAND per potongan = utuh', bool(np.array_equal(handB, hand)), True)
+outB = genangan.hitung(medU, g, cfg, tma, titik, tempfile.mkdtemp(), gj, sekarang=skr, cetak=lambda *a: None)
+medan.BLOK_BARIS = blok_lama
+outC = genangan.hitung(medU, g, cfg, tma, titik, tempfile.mkdtemp(), gj, sekarang=skr, cetak=lambda *a: None)
+cek('B2 genangan + uji per potongan = utuh', json.dumps(outB, sort_keys=True) == json.dumps(outC, sort_keys=True), True)
+cek('B3 ringkasan per kabupaten ada', sorted(outC['skenario']['s050']['per_kab'].keys()) != [], True)
 print(ok, 'lulus,', gagal, 'gagal (dengan ekonomi)')
