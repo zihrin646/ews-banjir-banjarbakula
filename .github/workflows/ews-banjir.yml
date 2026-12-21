@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write   # token OIDC untuk membuktikan identitas run ke itto-pd92722.com
 
 concurrency:
   group: ews-banjir
@@ -38,8 +39,6 @@ jobs:
       MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event_name == 'push' && 'tma' || 'harian') }}
       OUT_DIR: ${{ github.workspace }}/site
       MEDAN_CACHE: ${{ github.workspace }}/cache/medan.npz
-      # Salinan ke Hostinger (itto-pd92722.com/ews-banjir/) aktif bila secret FTP_SERVER diisi.
-      KE_HOSTINGER: ${{ secrets.FTP_SERVER != '' }}
     steps:
       - name: Ambil kode
         uses: actions/checkout@v4
@@ -149,18 +148,20 @@ jobs:
           touch "$OUT_DIR/.nojekyll"
           echo "Halaman membaca data dari ./api/ di folder yang sama"
 
-      - name: Kirim ke Hostinger (itto-pd92722.com/ews-banjir/)
-        if: env.KE_HOSTINGER == 'true'
+      - name: Kirim ke Hostinger (itto-pd92722.com/ews-banjir/, HTTPS + OIDC)
         continue-on-error: true   # gagal kirim ke Hostinger tidak boleh menahan terbit ke gh-pages (penyimpan data)
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftp            # ftps ditolak/timeout di server Hostinger dari runner GitHub
-          timeout: 120000
-          local-dir: ./site/
-          server-dir: ./
+        run: |
+          rm -f situs.zip
+          (cd site && zip -qr ../situs.zip . -x '.nojekyll')
+          ls -l situs.zip
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=itto-pd92722.com" \
+            | python -c 'import sys,json;print(json.load(sys.stdin)["value"])')
+          curl -sS --fail-with-body --max-time 300 -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -F "berkas=@situs.zip" \
+            https://itto-pd92722.com/_ews_terima.php
+          echo
 
       - name: Terbitkan ke GitHub Pages (cabang gh-pages)
         uses: peaceiris/actions-gh-pages@v4
