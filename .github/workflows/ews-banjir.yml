@@ -38,6 +38,8 @@ jobs:
       MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event_name == 'push' && 'tma' || 'harian') }}
       OUT_DIR: ${{ github.workspace }}/site
       MEDAN_CACHE: ${{ github.workspace }}/cache/medan.npz
+      # Salinan ke Hostinger (itto-pd92722.com/ews-banjir/) aktif bila secret FTP_SERVER diisi.
+      KE_HOSTINGER: ${{ secrets.FTP_SERVER != '' }}
     steps:
       - name: Ambil kode
         uses: actions/checkout@v4
@@ -140,12 +142,24 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/ee-key.json"
 
-      - name: Rakit halaman dengan alamat API situs ini
+      - name: Rakit halaman (API relatif — jalan di GitHub Pages maupun itto-pd92722.com/ews-banjir/)
         run: |
-          BASE="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
-          python web/build_bb.py --keluar "$OUT_DIR/index.html" --api-base "$BASE"
+          # "." = baca api/… dari folder halaman itu sendiri, di mana pun ia diterbitkan.
+          python web/build_bb.py --keluar "$OUT_DIR/index.html" --api-base "."
           touch "$OUT_DIR/.nojekyll"
-          echo "Situs: ${BASE}/   ·   API: ${BASE}/api/"
+          echo "Halaman membaca data dari ./api/ di folder yang sama"
+
+      - name: Kirim ke Hostinger (itto-pd92722.com/ews-banjir/)
+        if: env.KE_HOSTINGER == 'true'
+        continue-on-error: true   # gagal kirim ke Hostinger tidak boleh menahan terbit ke gh-pages (penyimpan data)
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./site/
+          server-dir: ./
 
       - name: Terbitkan ke GitHub Pages (cabang gh-pages)
         uses: peaceiris/actions-gh-pages@v4
