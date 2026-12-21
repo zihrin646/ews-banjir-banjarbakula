@@ -157,7 +157,8 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftps
+          protocol: ftp            # ftps ditolak/timeout di server Hostinger dari runner GitHub
+          timeout: 120000
           local-dir: ./site/
           server-dir: ./
 
