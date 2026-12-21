@@ -53,6 +53,7 @@ jobs:
       - name: Siapkan folder situs
         run: |
           rm -rf site/.git
+          rm -f site/.ftp-deploy-sync-state.json   # sisa percobaan FTP (Des 2026)
           mkdir -p site/api
 
       - name: Ambil cache medan (FABDEM 30 m + HAND; dibangun sekali oleh mode semua/medan)
