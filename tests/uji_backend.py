@@ -218,5 +218,11 @@ cek("G12 sedikit kejadian -> gabung tetangga", (d2["sumber"], d2["sekitar"]["kec
 cek("G13 kecamatan jauh tidak digabung; ambang None bukan 0",
     (hs["kecamatan"]["A|JAUH"]["sumber"], hs["kecamatan"]["A|JAUH"]["n_banjir"], hs["kecamatan"]["A|JAUH"]["hujan7_p25"]), ("kecamatan", 0, None))
 
+kv = {r[0]: r for r in s1["kurva"]}
+cek("G14 kurva riwayat: hujan 7 hari >= 100 mm (3 pemotretan)", kv[100], [100, 3, 0.25, 0.29, 0.15, 0.19])
+cek("G15 kurva: baris tanpa pemotretan -> None, bukan 0", kv[300], [300, 0, None, None, None, None])
+cek("G16 kurva ikut dihitung untuk gabungan sekitar", "kurva" in d2["sekitar"], True)
+
 print("\n%d lulus, %d gagal" % (lulus, gagal))
 sys.exit(1 if gagal else 0)
+
