@@ -278,6 +278,146 @@ function bbRiwayatKalimat(b) {
   return `Di ${wil}, genangan luar biasa mulai terlihat satelit setelah hujan 7 hari sekitar ${bbFmt(b.ambang)} mm atau lebih ` +
     `(${bbFmt(b.nBanjir)} kejadian sejak 2017; umumnya ${bbFmt(b.median)} mm).`;
 }
+/* ---------- Proyeksi eskalasi: "kapan naik level bila hujan berlanjut"
+ * Tiga jalur, masing-masing jujur tentang batasnya:
+ *  (1) hujan 72 jam: level berikutnya butuh hujan 72 jam >= ambang kelas -> berapa mm/hari dan
+ *      berapa kali prakiraan. Pada laju tetap, jumlah 72 jam tidak bertambah dengan waktu, jadi
+ *      jalur ini dinyatakan sebagai INTENSITAS, bukan hari.
+ *  (2) TMA pos pengendali: berapa meter lagi sampai ambang berikutnya. Laju TMA tidak dihitung
+ *      selama bacaan hanya harian (tanpa laju tidak ada ETA — tidak dikarang).
+ *  (3) riwayat satelit: akumulasi hujan sejak 3 hari lalu (IMERG) + hujan ke depan pada laju
+ *      prakiraan, sampai mencapai hujan 7 hari yang DULU >= 50 % disertai genangan luar biasa.
+ *      Hari 1–3 = dalam jangkauan prakiraan; hari ke-4 = bila hujan berlanjut setelah prakiraan
+ *      berakhir; lebih dari itu keluar dari jendela 7 hari -> ditulis butuh berapa mm/hari.
+ * Nol bukan netral: data hilang -> null/"tidak diketahui". */
+function bbTargetRiwayat(r) {
+  if (!r) return null;
+  const st = r.sumber === 'sekitar' && r.sekitar ? r.sekitar : r;
+  const t = (st.tabel || []).find(x => x[1] >= 3 && x[2] / x[1] >= BB_RIW_PELUANG);
+  return t ? { mm: t[0], n: t[1], m: t[2], sumber: st === r ? 'kecamatan' : 'sekitar' } : null;
+}
+function bbEskalasi(o) {
+  const r1 = x => Math.round(x * 10) / 10;
+  const prak = o.prak72 === null || o.prak72 === undefined ? null : o.prak72;
+  const out = { kelas: o.kelas, laju: prak === null ? null : r1(prak / 3), sumberLaju: o.sumberLaju || 'prakiraan', hujan: [], tma: null, riwayat: null };
+  if (o.kelas === null || o.kelas === undefined) return out;
+  for (let k = o.kelas + 1; k <= 3; k++) {
+    const mm = BB_CONFIG.hujanKelas[k - 1];
+    out.hujan.push({ ke: k, mm72: mm, perHari: r1(mm / 3),
+      kurang: o.hujan72 === null || o.hujan72 === undefined ? null : r1(Math.max(0, mm - o.hujan72)),
+      kaliPrak: prak && prak > 0 ? r1(mm / prak) : null });
+  }
+  const pos = o.tmaPos;
+  if (pos && o.levelTma !== null && o.levelTma !== undefined && o.levelTma < 3) {
+    const amb = [pos.waspada, pos.siaga, pos.awas][o.levelTma];
+    if (amb !== null && amb !== undefined && pos.tma !== null && pos.tma !== undefined)
+      out.tma = { ke: o.levelTma + 1, ambang: amb, kurang_m: Math.round((amb - pos.tma) * 100) / 100, pos: pos.nama, kesegaran: o.tmaKesegaran || null };
+  }
+  const tg = bbTargetRiwayat(o.riwKec);
+  if (tg) {
+    const akum = o.teramati72 === null || o.teramati72 === undefined ? null : o.teramati72;
+    const R = { target: tg.mm, n: tg.n, m: tg.m, sumber: tg.sumber, akum, hari: null, status: null, perluHarian: null };
+    if (akum === null) R.status = 'tak_diketahui';
+    else if (akum >= tg.mm) R.status = 'sudah';
+    else if (out.laju === null) R.status = 'laju_tak_diketahui';
+    else {
+      R.perluHarian = r1((tg.mm - akum) / 4);
+      if (out.laju < 0.5) R.status = 'tidak';
+      else {
+        R.hari = r1((tg.mm - akum) / out.laju);
+        R.status = R.hari <= 3 ? 'prakiraan' : R.hari <= 4 ? 'lanjut' : 'tidak_7hari';
+      }
+    }
+    out.riwayat = R;
+  } else if (o.riwKec) {
+    // Tidak ada hujan 7 hari yang dulu >= 50 % disertai genangan luar biasa: sebutkan peluang tertinggi.
+    const st = o.riwKec.sumber === 'sekitar' && o.riwKec.sekitar ? o.riwKec.sekitar : o.riwKec;
+    const t = (st.tabel || []).filter(x => x[1] >= 3).sort((a, b) => b[2] / b[1] - a[2] / a[1] || b[0] - a[0])[0];
+    if (t) out.riwayat = { status: 'jarang', target: t[0], n: t[1], m: t[2], sumber: st === o.riwKec ? 'kecamatan' : 'sekitar' };
+  }
+  return out;
+}
+/* Kalimat publik (teks polos; UI dan pesan WA memakai yang sama). */
+function bbKalimatEskalasi(e) {
+  const L = [];
+  if (!e || e.kelas === null || e.kelas === undefined) return ['Proyeksi tidak tersedia: level saat ini tidak diketahui.'];
+  const lj = e.laju === null ? null : bbFmt(e.laju, 1), W = e.sumberLaju === 'skenario' ? 'hujan skenario' : 'prakiraan';
+  if (e.kelas >= 3) L.push('Sudah di level tertinggi (Awas): siapkan/teruskan evakuasi, pantau TMA dan informasi BPBD.');
+  else if (e.hujan.length) {
+    const h = e.hujan[0];
+    L.push(`Naik ke ${BB_LEVEL[h.ke]} bila hujan 72 jam mencapai ≥ ${bbFmt(h.mm72)} mm (rata-rata ≥ ${bbFmt(h.perHari)} mm/hari` +
+      (h.kaliPrak !== null ? `, ±${bbFmt(h.kaliPrak, 1)}× ${W}` : '') + ')' +
+      (h.kurang !== null ? `; kurang ${bbFmt(h.kurang)} mm dari hujan 72 jam saat ini.` : '.') +
+      (lj === null ? '' : ` ${W === 'prakiraan' ? 'Prakiraan kini' : 'Hujan skenario'} ±${lj} mm/hari` + (h.kaliPrak !== null && h.kaliPrak <= 1 ? ' — sudah cukup untuk naik level.' : ` — belum cukup bila hujan tetap seperti ${W}.`)));
+    if (e.hujan[1]) L.push(`Naik ke ${BB_LEVEL[e.hujan[1].ke]} bila hujan 72 jam ≥ ${bbFmt(e.hujan[1].mm72)} mm (≥ ${bbFmt(e.hujan[1].perHari)} mm/hari).`);
+  }
+  if (e.tma) L.push(`TMA ${e.tma.pos}: naik ke ${BB_LEVEL[e.tma.ke]} bila muka air naik ${e.tma.kurang_m <= 0 ? '0' : bbFmt(e.tma.kurang_m, 2)} m lagi (ambang ${bbFmt(e.tma.ambang, 2)} m)` +
+    (e.tma.kesegaran && e.tma.kesegaran !== 'segar' ? ` — ⚠ bacaan ${e.tma.kesegaran}, laju naik tidak diketahui.` : ' — laju naik belum bisa dihitung dari bacaan harian.'));
+  const R = e.riwayat;
+  if (R) {
+    const dasar = `riwayat satelit${R.sumber === 'sekitar' ? ' (kec. sekitar)' : ''}: dulu ${bbFmt(R.m)} dari ${bbFmt(R.n)} kali hujan 7 hari ≥ ${bbFmt(R.target)} mm disertai genangan luar biasa`;
+    const tx = {
+      sudah: `Hujan 3 hari terakhir (±${bbFmt(R.akum)} mm) sudah melewati ${bbFmt(R.target)} mm — ${dasar}. Genangan luar biasa mungkin sedang terjadi.`,
+      prakiraan: `Bila hujan berlanjut seperti ${W}, akumulasi mencapai ${bbFmt(R.target)} mm dalam ±${bbFmt(Math.max(1, Math.ceil(R.hari)))} hari (${dasar}).`,
+      lanjut: `Bila hujan terus seperti ${W} sampai hari ke-4 (melewati jangkauan 3 hari), akumulasi mencapai ${bbFmt(R.target)} mm (${dasar}).`,
+      tidak_7hari: `Pada laju ${W}, akumulasi belum mencapai ${bbFmt(R.target)} mm dalam seminggu; perlu ±${bbFmt(R.perluHarian, 0)} mm/hari selama 4 hari ke depan (${dasar}).`,
+      tidak: `${W === 'prakiraan' ? 'Prakiraan' : 'Skenario'} hampir tanpa hujan; ambang riwayat ${bbFmt(R.target)} mm baru tercapai bila hujan ±${bbFmt(R.perluHarian, 0)} mm/hari selama 4 hari (${dasar}).`,
+      laju_tak_diketahui: `Prakiraan tidak tersedia, jadi waktu mencapai ${bbFmt(R.target)} mm tidak bisa dihitung (${dasar}).`,
+      tak_diketahui: `Hujan 3 hari terakhir tidak diketahui (IMERG), jadi waktu mencapai ${bbFmt(R.target)} mm tidak bisa dihitung.`,
+      jarang: `Riwayat satelit${R.sumber === 'sekitar' ? ' (kec. sekitar)' : ''}: hujan lokal jarang memicu genangan luar biasa di sini — paling sering ${bbFmt(R.m)} dari ${bbFmt(R.n)} kali (${bbFmt(100 * R.m / R.n)} %) pada hujan 7 hari ≥ ${bbFmt(R.target)} mm. Banjir di sini lebih ditentukan muka air sungai/kiriman hulu: pantau TMA.`
+    };
+    L.push(tx[R.status]);
+  }
+  return L;
+}
+
+/* ---------- Simulasi genangan berbasis riwayat banjir (Sentinel-1 2017–kini)
+ * r.kurva / r.sekitar.kurva = [hujan7_min, n, fraksi_basah_p50, p90, kelebihan_p50, p90]:
+ * di antara pemotretan dengan hujan 7 hari >= x mm, berapa bagian lahan landai kecamatan yang
+ * basah (dan berapa di atas kebiasaan bulan itu). Baris yang dipakai = x terbesar <= hujan 7 hari
+ * skenario dengan >= 3 pemotretan. Luas km² = fraksi x lahan landai. Lalu dicari kenaikan muka
+ * air seragam (simulasi FABDEM) yang menghasilkan luas setara di kecamatan itu -> sebaran
+ * spasialnya mengikuti medan. null = tidak ada dasar (bukan 0). */
+function bbKurvaRiwayat(r, hujan7) {
+  if (!r || hujan7 === null || hujan7 === undefined) return null;
+  const st = r.sumber === 'sekitar' && r.sekitar ? r.sekitar : r;
+  const b = (st.kurva || []).filter(t => t[0] <= hujan7 && t[1] >= 3).pop();
+  if (!b) return null;
+  return { mm: b[0], n: b[1], f50: b[2], f90: b[3], a50: b[4], a90: b[5], sumber: st === r ? 'kecamatan' : 'sekitar' };
+}
+/* titik = [[dh_m, km2], ...] naik menurut dh (tanpa [0,0]; ditambahkan di sini). */
+function bbSetaraDh(km2, titik) {
+  if (km2 === null || km2 === undefined || !titik || !titik.length) return null;
+  const t = [[0, 0]].concat(titik.filter(x => x[1] !== null && x[1] !== undefined));
+  if (km2 <= 0) return { dh: 0, lewat: false };
+  for (let i = 1; i < t.length; i++) {
+    if (t[i][1] >= km2) {
+      const [x0, y0] = t[i - 1], [x1, y1] = t[i];
+      return { dh: Math.round((y1 === y0 ? x1 : x0 + (km2 - y0) * (x1 - x0) / (y1 - y0)) * 100) / 100, lewat: false };
+    }
+  }
+  return { dh: t[t.length - 1][0], lewat: true };
+}
+/* Luas tergenang satu desa pada kenaikan dh (interpolasi linear skenario FABDEM desa itu). */
+function bbDesaPadaDh(titik, dh) {
+  if (dh === null || dh === undefined || !titik || !titik.length) return null;
+  const t = [[0, 0]].concat(titik.map(x => [x[0], x[1] === null || x[1] === undefined ? 0 : x[1]]));
+  if (dh >= t[t.length - 1][0]) return t[t.length - 1][1];
+  for (let i = 1; i < t.length; i++) if (t[i][0] >= dh) {
+    const [x0, y0] = t[i - 1], [x1, y1] = t[i];
+    return Math.round((y0 + (dh - x0) * (y1 - y0) / (x1 - x0)) * 1000) / 1000;
+  }
+  return null;
+}
+function bbSimRiwayat(r, hujan7, lahanKm2, titikKec) {
+  const k = bbKurvaRiwayat(r, hujan7);
+  if (!k) return null;
+  const lahan = lahanKm2 === null || lahanKm2 === undefined ? null : lahanKm2;
+  const km50 = lahan === null || k.f50 === null ? null : Math.round(k.f50 * lahan * 100) / 100;
+  const km90 = lahan === null || k.f90 === null ? null : Math.round(k.f90 * lahan * 100) / 100;
+  return Object.assign(k, { hujan7, lahan, km50, km90, s50: bbSetaraDh(km50, titikKec), s90: bbSetaraDh(km90, titikKec) });
+}
+
 /* ---------- Pesan WhatsApp */
 function bbFmt(x, d) {
   if (x === null || x === undefined || !Number.isFinite(x)) return '–';
@@ -312,6 +452,7 @@ function bbPesanKecamatan(kec, hasil, ctx) {
   } else if (lv === 0) L.push('Tidak ada zona genangan terpicu.');
   const nihil = hasil.filter(h => h.dampak.bendera.includes('⚑ zona 0 km²')).length;
   if (nihil) L.push(`⚑ ${nihil} desa terpicu tetapi zonanya tak terpetakan (bukan berarti aman).`);
+  if (ctx.eskalasi) { const ek = bbKalimatEskalasi(ctx.eskalasi); if (ek.length) { L.push('Ke depan:'); ek.forEach(t => L.push('• ' + t)); } }
   L.push('');
   L.push('_Model indikatif (uji Banjarbakula, EWS Banjir Kalsel). Konfirmasi ke BPBD setempat._');
   return { level: lv, teks: L.join('\n') };
@@ -410,6 +551,7 @@ function bbPesanDesa(p, ringkas, ctx) {
   else if (ctx.umur && ctx.umur.rentan !== null)
     L.push(`Perkiraan penduduk ±${bbFmt(ctx.umur.jiwa)} jiwa; balita+lansia ±${bbFmt(ctx.umur.rentan)} jiwa perlu didahulukan (perkiraan ${ctx.umur.sumber}).`);
   else L.push('Data penduduk rinci desa ini belum tersedia; jiwa di atas perkiraan GHSL 2020.');
+  if (ctx.eskalasi) { const ek = bbKalimatEskalasi(ctx.eskalasi); if (ek.length) { L.push('Ke depan:'); ek.forEach(t => L.push('• ' + t)); } }
   L.push('', '_Model indikatif (EWS Banjir Kalsel). Konfirmasi ke BPBD setempat._');
   return { level: lv, teks: L.join('\n') };
 }
@@ -418,4 +560,6 @@ if (typeof module !== 'undefined') module.exports = { BB_CONFIG, BB_LEVEL, bbCsv
   bbRasio, bbTmaKecamatan, bbKelasHujan, bbPemicu, bbDampakDesa, bbHujan72, bbPesanKecamatan, bbNomorWa,
   bbTautanWa, bbPerluKirim, bbKesegaran, bbUmurJam, bbNum, titleCase,
   bbRingkasDesa, bbTabelZona, bbProfilDesa, bbPesanDesa, bbHujanSkenario, bbMarginHujan,
-  bbRiwayatBanding, bbRiwayatKalimat, bbHujan7, BB_RIW_PELUANG, bbJiwa, BB_BANJARBAKULA, bbDalamWilayah, bbProfilPerkiraan };
+  bbRiwayatBanding, bbRiwayatKalimat, bbHujan7, BB_RIW_PELUANG, bbJiwa, BB_BANJARBAKULA, bbDalamWilayah, bbProfilPerkiraan,
+  bbTargetRiwayat, bbEskalasi, bbKalimatEskalasi, bbKurvaRiwayat, bbSetaraDh, bbDesaPadaDh, bbSimRiwayat };
+
