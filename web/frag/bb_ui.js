@@ -767,7 +767,12 @@ ${masyarakatHtml}
       if (p.peringatan.length) alert(p.peringatan.join('\n'));
     }
   }
-  async function cobaFetch(url) { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.text(); }
+  /* ?v= per 10 menit: Cloudflare di depan itto-pd92722.com menyimpan .csv sampai 4 jam (cache-control max-age=14400),
+     sehingga zona_desa.csv baru tidak terlihat. Kunci cache CDN memuat query, jadi data paling lama basi 10 menit. */
+  async function cobaFetch(url) {
+    const u = url + (url.includes('?') ? '&' : '?') + 'v=' + Math.floor(Date.now() / 6e5);
+    const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.text();
+  }
   /* Data tertanam (build_bb.py) dipakai lebih dulu — halaman jalan juga saat dibuka dobel-klik (file://),
      di mana fetch() diblokir peramban. Fetch hanya dicoba bila tak ada yang tertanam. */
   /* Data dari server statis (GitHub Pages, diisi GitHub Actions). Gagal = tetap pakai data tertanam. */
