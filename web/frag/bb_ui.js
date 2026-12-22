@@ -93,8 +93,12 @@
       const terpicu = desa.filter(d => d.dampak.level > 0);
       const lv = pemicu.kelas === null ? null : (terpicu.length ? Math.max(...terpicu.map(d => d.dampak.level)) : 0);
       const hujan7 = bbHujan7(din ? din.rain7d_mm : null, din ? din.rain72_mm : null, hujan, S.modeHujan);
-      const riw = bbRiwayatBanding(S.riwBanjir && S.riwBanjir.kecamatan ? S.riwBanjir.kecamatan[kunciKec(kec)] : null, hujan7);
-      return { kec, tma, hujan, hujan7, prak, din, pemicu, desa, lv, riw, margin: bbMarginHujan(pemicu, hujan), nTerpicu: terpicu.length,
+      const riwKec = S.riwBanjir && S.riwBanjir.kecamatan ? S.riwBanjir.kecamatan[kunciKec(kec)] || null : null;
+      const riw = bbRiwayatBanding(riwKec, hujan7);
+      // Laju hujan ke depan: prakiraan, atau hujan skenario bila mode simulasi (agar proyeksi ikut skenario).
+      const esk = bbEskalasi({ kelas: pemicu.kelas, levelTma: tma.level, tmaPos: tma.pos, tmaKesegaran: tma.kesegaran,
+        hujan72: hujan, prak72: uji() ? hujan : prak, sumberLaju: uji() ? 'skenario' : 'prakiraan', teramati72: din ? din.rain72_mm : null, riwKec });
+      return { kec, tma, hujan, hujan7, prak, din, pemicu, desa, lv, riw, riwKec, esk, margin: bbMarginHujan(pemicu, hujan), nTerpicu: terpicu.length,
         jiwa: terpicu.reduce((a, d) => a + (d.dampak.jiwa || 0), 0),
         km2: terpicu.reduce((a, d) => a + (d.dampak.km2 || 0), 0),
         jiwaNull: terpicu.some(d => d.dampak.jiwa === null) };
@@ -206,7 +210,7 @@
       || '<tr><td colspan="4" class="note">Belum ada.</td></tr>';
   }
 
-  function render() { hitung(); gambarPeta(); gambarTabel(); gambarBadge(); gambarBanjir(); gambarDampak(); if (S.desaPilih) gambarDetailDesa(); }
+  function render() { hitung(); gambarPeta(); gambarTabel(); gambarBadge(); gambarBanjir(); gambarDampak(); if (S.genSk === 'riwayat') gambarGen(); if (S.desaPilih) gambarDetailDesa(); }
 
   /* ---------------- WA */
   function waktuWita() { return new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar', dateStyle: 'short', timeStyle: 'short' }); }
@@ -245,7 +249,7 @@
   function waKecamatan(kunci) {
     const h = S.hasil.find(x => kunciKec(x.kec) === kunci); if (!h) return;
     const ps = bbPesanKecamatan(h.kec, h.desa, { waktu: waktuWita(), metode: S.metode, hujan72: h.hujan,
-      modeHujan: labelModeHujan(), pemicu: h.pemicu, tma: h.tma, riwayat: h.riw });
+      modeHujan: labelModeHujan(), pemicu: h.pemicu, tma: h.tma, riwayat: h.riw, eskalasi: h.esk });
     let teks = ps.teks;
     if (uji()) teks = '*[UJI — SIMULASI, BUKAN PERINGATAN NYATA]*\n' + teks;
     const pk = bbPerluKirim(S.riwayat, kunci, ps.level, Date.now());
@@ -285,13 +289,15 @@
   function isiKendaliGen() {
     const el = $('bbGenSel'); if (!el || !S.gen) return;
     const kb = skTerbaik();
-    el.innerHTML = '<option value="mati">— mati —</option>' + Object.entries(S.gen.skenario).map(([k, v]) =>
+    el.innerHTML = '<option value="mati">— mati —</option>' + (S.riwBanjir ? '<option value="riwayat">Riwayat banjir × hujan saat ini/skenario (per desa)</option>' : '') + Object.entries(S.gen.skenario).map(([k, v]) =>
       `<option value="${k}"${v.tersedia ? '' : ' disabled'}>${k === 'aktual' ? 'TMA terkini' : v.label.replace('Simulasi: semua sungai ', 'Simulasi: sungai ')}${v.tersedia ? '' : ' (tidak ada TMA segar)'}${k === kb ? ' ★ paling mirip banjir 2021' : ''}</option>`).join('');
     el.value = S.genSk;
+    if (el.value !== S.genSk) el.value = 'mati';
     el.onchange = () => { S.genSk = el.value; gambarGen(); gambarDampak(); if (S.desaPilih) gambarDetailDesa(); };
   }
   function gambarGen() {
     if (lapGen) { peta.removeLayer(lapGen); lapGen = null; }
+    if (S.genSk === 'riwayat') { gambarGenRiwayat(); return; }
     const sk = genAktif(); if (!sk) return;
     lapGen = L.imageOverlay(S.api + '/' + sk.png + '?v=' + encodeURIComponent(S.gen.generated), S.gen.bounds, { opacity: 0.9, interactive: false, pane: 'genangan' }).addTo(peta);
   }
@@ -307,15 +313,88 @@
     if (!lemah.length) return '';
     return `<p class="note" style="background:#fff4e5;border-left:3px solid #f59e0b;padding:6px 8px">⚠ Simulasi "semua sungai naik sama tinggi" <b>kurang andal</b> di ${lemah.map(q => `${titleCase(q.kab)} (CSI ${bbFmt(q.CSI, 2)})`).join(', ')}: pada banjir ${u.periode} sungai di sana tidak naik bersamaan dengan Barito–Martapura, sehingga simulasi ini lebih banyak menandai lahan yang ternyata kering. Gunakan sebagai gambaran lahan rendah saja; peringatan sebenarnya menunggu TMA terkini pos setempat.</p>`;
   }
+  /* ---------------- SIMULASI BERBASIS RIWAYAT BANJIR
+     Fraksi lahan basah Sentinel-1 pada hujan 7 hari serupa (kurva per kecamatan) -> km² kecamatan ->
+     kenaikan muka air seragam setara (skenario FABDEM +0,5..+2 m, dijumlah sekecamatan) -> km² tiap desa. */
+  const GEN_DH = [['s050', 0.5], ['s100', 1], ['s150', 1.5], ['s200', 2]];
+  const genSkOk = k => S.gen && S.gen.skenario[k] && S.gen.skenario[k].tersedia && S.gen.skenario[k].desa;
+  function titikDesaGen(kode) {
+    const t = GEN_DH.filter(([k]) => genSkOk(k)).map(([k, dh]) => { const v = S.gen.skenario[k].desa[kode]; return [dh, v ? v.km2 || 0 : 0]; });
+    return t.length ? t : null;   // desa tak tercantum = 0 km² (server hanya menulis desa yang tergenang/tak diketahui)
+  }
+  let cacheTitikKec = { gen: null, v: {} };
+  function titikKecGen(kk) {
+    if (!S.gen) return null;
+    if (cacheTitikKec.gen !== S.gen.generated) cacheTitikKec = { gen: S.gen.generated, v: {} };
+    if (cacheTitikKec.v[kk] !== undefined) return cacheTitikKec.v[kk];
+    const fs = desaPerKec[kk] || [];
+    const t = GEN_DH.filter(([k]) => genSkOk(k)).map(([k, dh]) => [dh, Math.round(fs.reduce((a, f) => { const v = S.gen.skenario[k].desa[f.properties.kode]; return a + (v ? v.km2 || 0 : 0); }, 0) * 1000) / 1000]);
+    return (cacheTitikKec.v[kk] = t.length ? t : null);
+  }
+  const lahanKec = h => h.riwKec && h.riwKec.lahan_km2 !== undefined ? h.riwKec.lahan_km2 : null;
+  function simDesa(h, kode, hujan7) {
+    const sr = bbSimRiwayat(h.riwKec, hujan7, lahanKec(h), titikKecGen(kunciKec(h.kec)));
+    if (!sr) return null;
+    const td = titikDesaGen(kode);
+    sr.d50 = sr.s50 && td ? bbDesaPadaDh(td, sr.s50.dh) : null;
+    sr.d90 = sr.s90 && td ? bbDesaPadaDh(td, sr.s90.dh) : null;
+    return sr;
+  }
+  function simRiwayatHtml(h, p) {
+    if (!S.riwBanjir) return '<p class="note">Belum tersedia — riwayat banjir dihitung server pada run mode <b>semua</b>/<b>riwayat</b>.</p>';
+    const r = h.riwKec, st = r && (r.sumber === 'sekitar' && r.sekitar ? r.sekitar : r);
+    if (!st || !st.kurva) return '<p class="note">Kurva riwayat belum ada di data server (dibuat pada run berikutnya mode <b>harian</b>/<b>semua</b>). Bukan nol.</p>';
+    if (!S.gen) return '<p class="note">Simulasi medan FABDEM belum ada, jadi riwayat belum bisa dipetakan ke desa.</p>';
+    if (h.hujan7 === null) return '<p class="note">Hujan 7 hari tidak diketahui (IMERG/prakiraan kosong) — simulasi tidak dihitung.</p>';
+    const luas = p.luas || null;
+    const fmtKm = (x, lw) => x === null ? 'tidak diketahui' : `${bbFmt(x, 2)} km²${luas ? ` (${x > 0 && x / luas < 0.01 ? '< 1 %' : pct(x / luas, 0)} desa)` : ''}${lw ? ' ≥' : ''}`;
+    const kini = simDesa(h, p.kode, h.hujan7);
+    // Tangga "bila hujan terus naik": baris kurva >= hujan 7 hari kini (n >= 3)
+    const tangga = st.kurva.filter(t => t[1] >= 3 && (t[0] > h.hujan7 || (kini && t[0] === kini.mm))).slice(0, 5);
+    const tab = st.tabel || [];
+    const rows = tangga.map(t => {
+      const s = simDesa(h, p.kode, t[0]); const tb = tab.find(x => x[0] === t[0]);
+      const ini = kini && t[0] === kini.mm;
+      return `<tr class="${ini ? 'aktif' : ''}"><td>≥ ${bbFmt(t[0])} mm${ini ? '<br><span class="note">≈ kini</span>' : ''}</td><td class="n">${bbFmt(t[1])}</td>
+        <td class="n">${tb && tb[1] ? bbFmt(100 * tb[2] / tb[1]) + ' %' : '–'}</td>
+        <td class="n">${s ? fmtKm(s.d50, s.s50 && s.s50.lewat) : '–'}</td><td class="n">${s ? fmtKm(s.d90, s.s90 && s.s90.lewat) : '–'}</td></tr>`;
+    }).join('');
+    const kepala = kini
+      ? `<div class="kv"><div><b>${fmtKm(kini.d50, kini.s50 && kini.s50.lewat)}</b><span>Desa ini, kejadian tipikal (median)</span></div>
+          <div><b>${fmtKm(kini.d90, kini.s90 && kini.s90.lewat)}</b><span>Desa ini, kejadian besar (10 % terbesar)</span></div>
+          <div><b>${kini.s50 ? '+' + bbFmt(kini.s50.dh, 2) + ' m' : '–'}</b><span>Setara kenaikan muka air (median)</span></div></div>
+        <p class="note" style="font-size:12.5px;color:#1f2933">Dasar: ${bbFmt(kini.n)} pemotretan Sentinel-1${kini.sumber === 'sekitar' ? ' (kec. sekitar)' : ''} dengan hujan 7 hari ≥ ${bbFmt(kini.mm)} mm; lahan landai yang basah ${pct(kini.f50, 0)} (median) – ${pct(kini.f90, 0)} (p90), ${kini.a50 !== null ? pct(kini.a50, 0) + ' di atas kebiasaan bulan itu' : ''}. Hujan 7 hari ${labelH7()}: ${bbFmt(h.hujan7)} mm.</p>`
+      : `<p class="note">Hujan 7 hari ${labelH7()} ${bbFmt(h.hujan7)} mm masih di bawah baris riwayat terkecil yang punya ≥ 3 pemotretan — belum ada dasar untuk simulasi.</p>`;
+    const diAtas = kini && !st.kurva.some(t => t[0] > kini.mm && t[1] >= 3)
+      ? `<p class="note">Hujan lebih tinggi dari ${bbFmt(kini.mm)} mm belum cukup sering terpotret satelit (< 3 kali), jadi tangga berhenti di sini${h.hujan7 > kini.mm + 25 ? ` dan angka untuk ${bbFmt(h.hujan7)} mm cenderung <b>meremehkan</b>` : ''}.</p>` : '';
+    return kepala + diAtas + (rows ? `<h3>Bila hujan terus naik</h3><table><thead><tr><th>Hujan 7 hari</th><th class="n">Pemotretan</th><th class="n">Peluang genangan luar biasa</th><th class="n">Tipikal</th><th class="n">Besar (p90)</th></tr></thead><tbody>${rows}</tbody></table>` : '') +
+      `<p class="note">Cara baca: luas basah yang pernah terlihat satelit pada hujan serupa di kecamatan ini dipetakan ke desa memakai simulasi kenaikan muka air FABDEM yang menghasilkan luas setara, sehingga sebaran mengikuti medan. ≥ = melampaui simulasi terbesar (+2 m). Basah mencakup sawah/rawa yang biasa tergenang. Indikatif; banjir dari hujan hulu dan pasang tidak tergambar penuh.</p>`;
+  }
+  function gambarGenRiwayat() {
+    const kelas = [[0.05, 'rgba(198,219,239,.75)'], [0.15, 'rgba(107,174,214,.8)'], [0.3, 'rgba(33,113,181,.85)'], [Infinity, 'rgba(8,48,107,.9)']];
+    const per = {};
+    S.hasil.forEach(h => { if (h.hujan7 === null || !diWil(h.kec.kab, h.kec.kec)) return;
+      h.desa.forEach(d => { const s = simDesa(h, d.desa.kode, h.hujan7); if (s && s.d50 !== null && d.desa.luas) per[d.desa.kode] = s.d50 / d.desa.luas; }); });
+    lapGen = L.geoJSON({ type: 'FeatureCollection', features: Object.keys(per).filter(k => per[k] > 0).map(k => fiturDesa[k]) }, {
+      pane: 'genangan', interactive: false,
+      style: f => { const v = per[f.properties.kode]; return { fillColor: kelas.find(k => v < k[0])[1], fillOpacity: 1, weight: .3, color: '#08306b' }; }
+    }).addTo(peta);
+  }
   function genDesaHtml(p) {
     if (!S.gen) return '<p class="note">Belum ada — dihitung server bila cache medan (FABDEM) sudah dibangun.</p>';
-    const sk = genAktif();
+    let sk = genAktif(), otomatis = false;
+    if (!sk) {   // belum ada pilihan di peta: tampilkan skenario yang paling mirip banjir 2021 (atau +1 m) agar bagian ini tidak kosong
+      const kb = skTerbaik() || 's100';
+      if (genSkOk(kb)) { sk = S.gen.skenario[kb]; otomatis = true; }
+    }
     if (!sk) {
       const ak = S.gen.skenario.aktual;
       return `<p class="note">${ak && !ak.tersedia ? 'TMA terkini: ' + ak.alasan + '. ' : ''}Pilih skenario di kotak <b>Genangan dari AWLR + FABDEM</b> pada peta.</p>`;
     }
     const v = sk.desa[p.kode];
-    const kepala = `<p class="note">${sk.label}. Sebaran mengikuti medan (FABDEM 30 m), tidak dibatasi batas desa.</p>` + peringatanAndal([p.kab]);
+    const ak = S.gen.skenario.aktual;
+    const kepala = (otomatis ? `<p class="note" style="background:#eef6ff;padding:6px 8px">${ak && !ak.tersedia ? 'TMA terkini: ' + ak.alasan + ', jadi ' : ''}ditampilkan skenario <b>${sk.label}</b>${skTerbaik() && S.gen.skenario[skTerbaik()] === sk ? ' (paling mirip banjir Jan 2021)' : ''}. Skenario lain dapat dipilih di kotak <b>Genangan dari AWLR + FABDEM</b> pada peta.</p>`
+      : `<p class="note">${sk.label}.</p>`) + `<p class="note">Sebaran mengikuti medan (FABDEM 30 m), tidak dibatasi batas desa.</p>` + peringatanAndal([p.kab]);
     if (!v || !v.km2) return kepala + `<p style="font-size:12.5px">Tidak ada genangan di desa ini pada skenario ini${v && v.tak_tahu_km2 ? ` (${bbFmt(v.tak_tahu_km2, 2)} km² tidak diketahui)` : ''}.</p>`;
     let h = kepala + `<div class="kv"><div><b>${bbFmt(v.km2, 2)} km²</b><span>Luas tergenang</span></div>
       <div><b>${v.dalam_rata_m === null ? '–' : bbFmt(v.dalam_rata_m, 2) + ' m'}</b><span>Kedalaman rata-rata</span></div>
@@ -347,6 +426,7 @@
   function gambarDampak() {
     const el = $('bbPaneDampak'); if (!el) return;
     if (!S.gen) { el.innerHTML = '<p class="note">Genangan dari muka air sungai belum dihitung server. Jalankan workflow mode <b>semua</b> sekali untuk membangun cache medan (FABDEM).</p>'; return; }
+    if (S.genSk === 'riwayat') { el.innerHTML = `<p class="note">Peta: <b>simulasi berbasis riwayat banjir</b> — tiap desa diwarnai menurut bagian luasnya yang diperkirakan basah (median kejadian serupa) pada hujan 7 hari ${labelH7()}. Warna: &lt; 5 % · 5–15 % · 15–30 % · ≥ 30 % luas desa. Klik desa untuk rincian dan tangga "bila hujan terus naik".</p>`; return; }
     const sk = genAktif(), G = S.gen;
     const pos = (G.pos || []).map(r => `<tr><td>${r.nama || r.uid}</td><td>${r.status}</td><td class="n">${r.dh === null ? '–' : '+' + bbFmt(r.dh, 2) + ' m'}</td></tr>`).join('');
     const metode = `<p class="note"><b>Metode.</b> ${G.metode}. Pos AWLR hanya mencatat tinggi relatif, jadi yang dipakai <i>kenaikan</i> muka air di atas batas normal tiap pos; nilainya diteruskan sepanjang alur sungai (≤ 20 km dari pos) lalu ke lahan yang HAND-nya (tinggi di atas alur tempat air mengalir) lebih rendah. Pos tanpa bacaan segar tidak dipakai, dan alurnya ditandai tidak diketahui (tidak diwarnai). ${G.sumber || ''}</p>`;
@@ -489,6 +569,16 @@
     return daftar.map((r, i) => `<div class="bar ${sorot && sorot.includes(i) ? 'sorot' : ''}"><span>${r.label}</span>
       <span><i style="width:${r.p === null ? 0 : Math.max(1, Math.round(100 * r.p))}%"></i></span><em>${bbFmt(r.n)} · ${pct(r.p, 0)}</em></div>`).join('');
   }
+  function keDepanHtml(h, tz) {
+    const e = h.esk, L = bbKalimatEskalasi(e);
+    // Per desa: apa yang berubah di desa ini bila naik level (zona aktif metode terpilih)
+    const dampak = (e.hujan || []).map(x => { const r = tz && tz[x.ke - 1] ? tz[x.ke - 1][S.metode] : null;
+      return r && r.km2 !== null ? `<li>Bila <b>${BB_LEVEL[x.ke]}</b>: zona aktif desa ini ${bbFmt(r.km2, 2)} km² (${pct(r.pct, 0)} lahan)${r.jiwa === null ? '' : `, ±${bbFmt(r.jiwa)} jiwa`}.</li>` : ''; }).join('');
+    const status = h.pemicu.kelas === null ? '' : `<p style="font-size:12.5px;margin:4px 0">Saat ini: <b>${BB_LEVEL[h.pemicu.kelas]}</b>${uji() ? ' (simulasi)' : ''}.</p>`;
+    return status + `<ul style="font-size:12.5px;margin:4px 0 4px 18px;padding:0">${L.map(t => `<li>${t}</li>`).join('')}${dampak}</ul>` +
+      `<p class="note">Proyeksi sederhana: laju hujan = ${uji() ? 'hujan skenario' : 'prakiraan 72 jam'} ÷ 3 per hari; jendela riwayat = 3 hari teramati + hari ke depan. ` +
+      `Laju kenaikan TMA tidak dihitung selama bacaan pos hanya harian. Bukan prakiraan resmi BMKG/BPBD.</p>`;
+  }
   function gambarDetailDesa() {
     const x = cariHasilDesa(S.desaPilih); if (!x) return;
     const { h, d } = x, p = d.desa, zona = S.zona ? S.zona[p.kode] : undefined;
@@ -563,10 +653,12 @@
       <div class="sec"><h3>Status peringatan saat ini</h3><p class="note" style="font-size:12.5px;color:#1f2933">${pem}</p>
         <table><thead><tr><th>Metode zona</th><th>Status</th><th class="n">Zona aktif km²</th><th class="n">± Jiwa</th></tr></thead><tbody>${baris}</tbody></table>
         <p class="note">Baris tebal = metode yang dipakai peta. Pemicu berlaku sekecamatan; zona berbeda per desa.</p></div>
+      <div class="sec"><h3>Ke depan: kapan bisa naik level</h3>${keDepanHtml(h, tz)}</div>
       <div class="sec"><h3>Zona genangan berjenjang${gfiCat}</h3>${zonaHtml}</div>
 ${masyarakatHtml}
       <div class="sec"><h3>Genangan dari muka air sungai</h3>${genDesaHtml(p)}</div>
       <div class="sec"><h3>Riwayat banjir di Kec. ${titleCase(p.kec)}</h3>${riwDesaHtml(h)}</div>
+      <div class="sec"><h3>Simulasi genangan berbasis riwayat banjir</h3>${simRiwayatHtml(h, p)}</div>
       <div class="sec"><h3>Pengamatan satelit</h3>${amatHtml}</div>
       <div class="sec"><h3>Indeks risiko proksi</h3>${risikoHtml}</div>
       <p class="note">Batas desa: BIG (Kemendagri) Maret 2020. Penduduk rinci: Dukcapil 2020 sem. 1 (Banjarbakula); lainnya perkiraan GHSL 2020 & WorldPop 2020. Zona: MERIT Hydro, JRC GSW, GHSL. Nilai indikatif.</p>`;
@@ -577,7 +669,7 @@ ${masyarakatHtml}
     const x = cariHasilDesa(kode); if (!x) return;
     const { h, d } = x, p = d.desa, zona = S.zona ? S.zona[p.kode] : undefined;
     const ps = bbPesanDesa(p, bbRingkasDesa(p, zona, h.pemicu), { metode: S.metode, waktu: waktuWita(), tma: h.tma,
-      hujan72: h.hujan, modeHujan: labelModeHujan(), uji: uji(), umur: bbProfilPerkiraan(zona) });
+      hujan72: h.hujan, modeHujan: labelModeHujan(), uji: uji(), umur: bbProfilPerkiraan(zona), eskalasi: h.esk });
     bukaModal('Pesan WA — ' + titleCase(p.desa), ps.teks, ps.level, 'DESA|' + p.kode, titleCase(p.desa),
       'Kontak memakai daftar kecamatan ' + titleCase(p.kec) + '.', kunciKec(h.kec));
   }
@@ -812,3 +904,4 @@ ${masyarakatHtml}
   muatOtomatis(); muatHujan();
 })();
 /* === BB-UI:END === */
+
