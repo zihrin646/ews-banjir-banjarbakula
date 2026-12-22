@@ -238,5 +238,53 @@ const pdU = C.bbPesanDesa({ desa: 'X', kec: 'Y', kab: 'TAPIN', pend: null }, C.b
   { metode: 'h', waktu: 'w', tma: null, hujan72: null, modeHujan: 'p', uji: false, umur: uP });
 cek('U4 pesan WA memuat balita+lansia perkiraan', pdU.teks.includes('balita+lansia ±150 jiwa'), true);
 
+
+// V. Proyeksi eskalasi (kapan naik level bila hujan berlanjut)
+const rKec = { sumber: 'kecamatan', tabel: [[50, 10, 1], [100, 6, 2], [150, 4, 2], [200, 2, 2]] };
+cek('V1 target riwayat = peluang >= 50 % dengan >= 3 pemotretan', C.bbTargetRiwayat(rKec), { mm: 150, n: 4, m: 2, sumber: 'kecamatan' });
+cek('V2 tanpa baris memenuhi -> null', C.bbTargetRiwayat({ tabel: [[50, 10, 1], [200, 2, 2]] }), null);
+cek('V3 target pakai kec. sekitar', C.bbTargetRiwayat({ sumber: 'sekitar', tabel: [], sekitar: { tabel: [[100, 3, 2]] } }).sumber, 'sekitar');
+let e = C.bbEskalasi({ kelas: 1, levelTma: null, tmaPos: null, hujan72: 120, prak72: 120, teramati72: 60, riwKec: rKec });
+cek('V4 laju = prakiraan 72 j / 3', e.laju, 40);
+cek('V5 tangga hujan dari level berikutnya', e.hujan.map(x => [x.ke, x.mm72, x.perHari, x.kurang, x.kaliPrak]), [[2, 200, 66.7, 80, 1.7], [3, 300, 100, 180, 2.5]]);
+cek('V6 riwayat: (150-60)/40 = 2,3 hari -> dalam prakiraan', [e.riwayat.hari, e.riwayat.status], [2.3, 'prakiraan']);
+cek('V7 kalimat memuat hari', C.bbKalimatEskalasi(e).some(t => t.includes('dalam ±3 hari')), true);
+e = C.bbEskalasi({ kelas: 0, hujan72: 30, prak72: 30, teramati72: 100, riwKec: rKec });
+cek('V8 hari ke-4 = di luar jangkauan prakiraan', [e.riwayat.hari, e.riwayat.status], [5, 'tidak_7hari']);
+e = C.bbEskalasi({ kelas: 0, hujan72: 36, prak72: 36, teramati72: 105, riwKec: rKec });
+cek('V9 (150-105)/12 = 3,75 hari -> lanjut', e.riwayat.status, 'lanjut');
+e = C.bbEskalasi({ kelas: 0, hujan72: 0, prak72: 0, teramati72: 10, riwKec: rKec });
+cek('V10 prakiraan kering -> tidak + perlu mm/hari', [e.riwayat.status, e.riwayat.perluHarian], ['tidak', 35]);
+e = C.bbEskalasi({ kelas: 1, hujan72: null, prak72: null, teramati72: null, riwKec: rKec });
+cek('V11 data hilang -> tidak diketahui, bukan 0', [e.laju, e.hujan[0].kurang, e.hujan[0].kaliPrak, e.riwayat.status], [null, null, null, 'tak_diketahui']);
+e = C.bbEskalasi({ kelas: 2, hujan72: 50, prak72: 50, teramati72: 200, riwKec: rKec });
+cek('V12 akumulasi sudah lewat target', e.riwayat.status, 'sudah');
+e = C.bbEskalasi({ kelas: 1, levelTma: 1, tmaPos: { nama: 'Pos A', tma: 2.6, waspada: 2, siaga: 2.8, awas: 3.2 }, tmaKesegaran: 'segar', hujan72: 10, prak72: 10, teramati72: 0, riwKec: null });
+cek('V13 TMA: kurang ke ambang berikutnya (m)', [e.tma.ke, e.tma.kurang_m], [2, 0.2]);
+cek('V14 level tak diketahui -> tanpa proyeksi', C.bbKalimatEskalasi(C.bbEskalasi({ kelas: null })).length, 1);
+cek('V15 Awas -> tidak ada tangga hujan', C.bbEskalasi({ kelas: 3, hujan72: 400, prak72: 400 }).hujan.length, 0);
+const pdE = C.bbPesanDesa({ desa: 'X', kec: 'Y', kab: 'TAPIN', pend: null }, C.bbRingkasDesa({ pend: null }, zU, pemK),
+  { metode: 'h', waktu: 'w', tma: null, hujan72: 120, modeHujan: 'p', uji: false, umur: uP,
+    eskalasi: C.bbEskalasi({ kelas: 1, hujan72: 120, prak72: 120, teramati72: 60, riwKec: rKec }) });
+cek('V16 pesan WA desa memuat "Ke depan"', pdE.teks.includes('Ke depan:') && pdE.teks.includes('Naik ke Siaga'), true);
+
+e = C.bbEskalasi({ kelas: 0, hujan72: 10, prak72: 10, teramati72: 10, riwKec: { sumber: 'kecamatan', tabel: [[50, 40, 2], [100, 10, 1], [150, 2, 2]] } });
+cek('V17 tanpa ambang >= 50 % -> jarang + peluang tertinggi', [e.riwayat.status, e.riwayat.target, e.riwayat.m, e.riwayat.n], ['jarang', 100, 1, 10]);
+cek('V18 kalimat jarang menyebut TMA', C.bbKalimatEskalasi(e).some(t => t.includes('pantau TMA')), true);
+
+// W. Simulasi genangan berbasis riwayat banjir
+const rKv = { sumber: 'kecamatan', kurva: [[50, 20, 0.1, 0.2, 0, 0.05], [100, 8, 0.2, 0.4, 0.05, 0.2], [150, 2, 0.5, 0.6, 0.3, 0.4]] };
+cek('W1 baris kurva: x terbesar <= hujan 7 hari dengan >= 3 pemotretan', C.bbKurvaRiwayat(rKv, 170), { mm: 100, n: 8, f50: 0.2, f90: 0.4, a50: 0.05, a90: 0.2, sumber: 'kecamatan' });
+cek('W2 hujan di bawah baris terkecil / tanpa kurva -> null', [C.bbKurvaRiwayat(rKv, 30), C.bbKurvaRiwayat({}, 100), C.bbKurvaRiwayat(rKv, null)], [null, null, null]);
+const titik = [[0.5, 10], [1, 20], [1.5, 25], [2, 30]];
+cek('W3 setara dh interpolasi', [C.bbSetaraDh(5, titik), C.bbSetaraDh(15, titik), C.bbSetaraDh(0, titik)], [{ dh: 0.25, lewat: false }, { dh: 0.75, lewat: false }, { dh: 0, lewat: false }]);
+cek('W4 melebihi simulasi terbesar -> lewat', C.bbSetaraDh(40, titik), { dh: 2, lewat: true });
+cek('W5 km2 null -> null (bukan 0)', C.bbSetaraDh(null, titik), null);
+cek('W6 desa pada dh', [C.bbDesaPadaDh([[0.5, 1], [1, 3], [1.5, 4], [2, 4]], 0.75), C.bbDesaPadaDh([[0.5, 1], [1, 3]], 5), C.bbDesaPadaDh([[0.5, 1]], null)], [2, 3, null]);
+const sr = C.bbSimRiwayat(rKv, 120, 100, titik);
+cek('W7 simulasi riwayat: km2 = fraksi x lahan, lalu setara dh', [sr.km50, sr.km90, sr.s50.dh, sr.s90.dh, sr.s90.lewat], [20, 40, 1, 2, true]);
+cek('W8 lahan tak diketahui -> km2 null', C.bbSimRiwayat(rKv, 120, null, titik).km50, null);
+
 console.log(`\n${lulus} lulus, ${gagal} gagal`);
 process.exit(gagal ? 1 : 0);
+
