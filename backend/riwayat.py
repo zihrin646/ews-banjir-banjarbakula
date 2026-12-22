@@ -273,6 +273,16 @@ def _persentil(xs, q):
     return round(xs[lo] + (xs[hi] - xs[lo]) * (pos - lo), 1)
 
 
+def _kuantil(xs, q, d=3):
+    """Seperti _persentil tetapi untuk fraksi (3 desimal). Kosong -> None, bukan 0."""
+    xs = sorted(xs)
+    if not xs:
+        return None
+    pos = (len(xs) - 1) * q
+    lo, hi = int(math.floor(pos)), int(math.ceil(pos))
+    return round(xs[lo] + (xs[hi] - xs[lo]) * (pos - lo), d)
+
+
 def _median(xs):
     return _persentil(xs, 0.5)
 
@@ -338,10 +348,19 @@ def _statistik(rs, R):
     for x in R["ambang_mm"]:
         lewat = [r for r in rs if r["r7d"] is not None and r["r7d"] >= x]
         tabel.append([x, len(lewat), sum(1 for r in lewat if r["banjir"])])
+    # Kurva untuk simulasi "bila hujan naik" berbasis riwayat: di antara pemotretan dengan hujan
+    # 7 hari >= x mm, fraksi lahan landai yang basah (median, persentil 90) dan kelebihannya di
+    # atas kebiasaan bulan itu. Halaman memakai baris x terbesar <= hujan skenario (n >= 3).
+    kurva = []
+    for x in R["ambang_mm"]:
+        lewat = [r for r in rs if r["r7d"] is not None and r["r7d"] >= x]
+        fr = [r["frac"] for r in lewat]
+        an = [max(0.0, r["anomali"]) for r in lewat]
+        kurva.append([x, len(lewat), _kuantil(fr, 0.5), _kuantil(fr, 0.9), _kuantil(an, 0.5), _kuantil(an, 0.9)])
     return {"n_lintasan": len(rs), "n_banjir": sum(1 for r in rs if r["banjir"]),
             "n_anomali_kering": sum(1 for r in rs if r["kering"]),
             "hujan7_p25": _persentil(h7, 0.25), "hujan7_min": min(h7) if h7 else None, "hujan7_median": _median(h7),
-            "hujan72_median": _median(h72), "tabel": tabel}
+            "hujan72_median": _median(h72), "tabel": tabel, "kurva": kurva}
 
 
 def ringkas(baris, lahan, gj_kec, R, sekarang=None):
@@ -388,3 +407,4 @@ def hitung(ee, cfg, folder, cetak=print, anggaran_menit=None):
     hasil["bulan_total"] = len(daftar_bulan(R["mulai"], dt.datetime.now(dt.timezone.utc)))
     hasil["bulan_gagal"] = gagal
     return hasil
+
