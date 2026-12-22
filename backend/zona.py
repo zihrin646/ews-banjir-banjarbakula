@@ -105,7 +105,10 @@ def bangun(ee, cfg, desa_gj=None, ambang_tetap=None):
         jumlah(["M_" + u for u in _B04] + ["F_" + u for u in _B04]),
         jumlah(["M_" + u for u in _A514] + ["F_" + u for u in _A514]),
         jumlah(["M_" + u for u in _L65] + ["F_" + u for u in _L65])).rename(UMUR)
-    umur = umur_img.reduceRegions(collection=desa, reducer=ee.Reducer.sum(), crs=wp.projection(), tileScale=8) \
+    # Koleksi WorldPop menyimpan proyeksi per pita (tak seragam): Image.projection() pada citra
+    # multipita gagal ("bands ... contain different projections") -> ambil dari satu pita.
+    umur = umur_img.reduceRegions(collection=desa, reducer=ee.Reducer.sum(), crs=wp.select("population").projection(),
+                                  tileScale=8) \
         .map(lambda f: ee.Feature(None, f.toDictionary()))
     return {"km2": km2, "pop": pend, "umur": umur, "ambang": ambang, "status": status}
 
