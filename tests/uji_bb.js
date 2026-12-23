@@ -239,6 +239,15 @@ const pdU = C.bbPesanDesa({ desa: 'X', kec: 'Y', kab: 'TAPIN', pend: null }, C.b
 cek('U4 pesan WA memuat balita+lansia perkiraan', pdU.teks.includes('balita+lansia ±150 jiwa'), true);
 
 
+// U. Waktu bacaan TMA (format Excel/dashboard)
+cek('U1 M/D/YYYY dari Excel (bulan > 12 -> ditukar)', C.bbWaktuIso('12/23/2026 9:00'), '2026-12-23T09:00');
+cek('U2 D/M/YYYY konvensi Indonesia', C.bbWaktuIso('05/11/2026 07:30'), '2026-11-05T07:30');
+cek('U3 ISO dan jam saja + tanggal berkas', [C.bbWaktuIso('2026-12-23 09:00'), C.bbWaktuIso('07:00', '2026-10-11'), C.bbWaktuIso('', '2026-10-11')], ['2026-12-23T09:00', '2026-10-11T07:00', '2026-10-11T00:00']);
+cek('U4 tak terbaca -> null', [C.bbWaktuIso('kemarin'), C.bbWaktuIso('07:00'), C.bbWaktuIso('31/31/2026')], [null, null, null]);
+cek('U5 umur jam dibaca WITA', C.bbUmurJam('12/23/2026 9:00', Date.parse('2026-12-23T07:05:00Z')), 6.083333333333333);
+cek('U6 kesegaran bacaan Excel = segar', C.bbKesegaran(C.bbUmurJam('12/23/2026 9:00', Date.parse('2026-12-23T07:05:00Z'))), 'segar');
+cek('U7 waktu ISO dengan zona tetap dihormati', C.bbWaktuMs('2026-12-23T01:00:00Z'), Date.parse('2026-12-23T01:00:00Z'));
+
 // V. Proyeksi eskalasi (kapan naik level bila hujan berlanjut)
 const rKec = { sumber: 'kecamatan', tabel: [[50, 10, 1], [100, 6, 2], [150, 4, 2], [200, 2, 2]] };
 cek('V1 target riwayat = peluang >= 50 % dengan >= 3 pemotretan', C.bbTargetRiwayat(rKec), { mm: 150, n: 4, m: 2, sumber: 'kecamatan' });
