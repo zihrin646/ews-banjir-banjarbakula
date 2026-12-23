@@ -132,10 +132,35 @@ function bbRasio(p) {
   if (bbLevelPos(p) === null) return null;
   return (p.tma - p.waspada) / (p.awas - p.waspada);
 }
-function bbUmurJam(waktu, sekarang) {
+/* Waktu bacaan -> "YYYY-MM-DDTHH:MM" (jam WITA) atau null. Sama dengan backend/tma.py waktu_baca():
+   ISO (2026-12-23 09:00), D/M/YYYY konvensi Indonesia (ditukar bila bulan > 12, mis. 12/23/2026 9:00
+   dari Excel), atau jam saja (HH:MM) dengan tanggal dari berkas. Tanpa jam -> 00:00. */
+function bbWaktuIso(teks, tglIso) {
+  const s = String(teks === null || teks === undefined ? '' : teks).trim(), z = n => String(n).padStart(2, '0');
+  const iso = (y, b, d, h, m) => (b >= 1 && b <= 12 && d >= 1 && d <= 31 && h <= 23 && m <= 59) ? `${y}-${z(b)}-${z(d)}T${z(h)}:${z(m)}` : null;
+  let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T]+(\d{1,2})[:.](\d{2}))?/);
+  if (m) return iso(+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0));
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T]+(\d{1,2})[:.](\d{2}))?/);
+  if (m) { let d = +m[1], b = +m[2]; if (d <= 12 && b > 12) [d, b] = [b, d]; return iso(+m[3], b, d, +(m[4] || 0), +(m[5] || 0)); }
+  m = s.match(/^(\d{1,2})[:.](\d{2})$/);
+  const t = String(tglIso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m && t) return iso(+t[1], +t[2], +t[3], +m[1], +m[2]);
+  if (!s && t) return iso(+t[1], +t[2], +t[3], 0, 0);
+  return null;
+}
+/* ms sejak epoch, jam dibaca sebagai WITA (UTC+8) — tidak bergantung zona waktu peramban. */
+function bbWaktuMs(waktu) {
   if (!waktu) return null;
-  const t = Date.parse(String(waktu).replace(' ', 'T'));
-  return Number.isFinite(t) ? (sekarang - t) / 3.6e6 : null;
+  const s = String(waktu);
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) { const t = Date.parse(s); return Number.isFinite(t) ? t : null; }
+  const w = bbWaktuIso(s);
+  if (!w) return null;
+  const t = Date.parse(w + ':00+08:00');
+  return Number.isFinite(t) ? t : null;
+}
+function bbUmurJam(waktu, sekarang) {
+  const t = bbWaktuMs(waktu);
+  return t === null ? null : (sekarang - t) / 3.6e6;
 }
 function bbKesegaran(umurJam) {
   if (umurJam === null) return 'tak diketahui';
@@ -558,7 +583,7 @@ function bbPesanDesa(p, ringkas, ctx) {
 /* === BB-CORE:END === */
 if (typeof module !== 'undefined') module.exports = { BB_CONFIG, BB_LEVEL, bbCsvParse, bbBacaPos, bbLevelPos,
   bbRasio, bbTmaKecamatan, bbKelasHujan, bbPemicu, bbDampakDesa, bbHujan72, bbPesanKecamatan, bbNomorWa,
-  bbTautanWa, bbPerluKirim, bbKesegaran, bbUmurJam, bbNum, titleCase,
+  bbTautanWa, bbPerluKirim, bbKesegaran, bbUmurJam, bbWaktuIso, bbWaktuMs, bbNum, titleCase,
   bbRingkasDesa, bbTabelZona, bbProfilDesa, bbPesanDesa, bbHujanSkenario, bbMarginHujan,
   bbRiwayatBanding, bbRiwayatKalimat, bbHujan7, BB_RIW_PELUANG, bbJiwa, BB_BANJARBAKULA, bbDalamWilayah, bbProfilPerkiraan,
   bbTargetRiwayat, bbEskalasi, bbKalimatEskalasi, bbKurvaRiwayat, bbSetaraDh, bbDesaPadaDh, bbSimRiwayat };
