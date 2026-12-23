@@ -700,7 +700,7 @@ ${masyarakatHtml}
   /* TMA terbaru per pos dari tiga sumber: simpanan modul ini, arsip Riwayat dashboard utama
      (ews_awlr_riwayat_v1) dan bacaan AWLR dashboard (ews_awlr_tma_v2). Yang terbaru menang. */
   const bbNormNama = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const waktuMs = w => { if (!w) return -Infinity; const t = Date.parse(String(w).replace(' ', 'T')); return Number.isFinite(t) ? t : -Infinity; };
+  const waktuMs = w => { const t = bbWaktuMs(w); return t === null ? -Infinity : t; };
   function gabungTma(pos) {
     const sendiri = muat(KUNCI.tma, {}), riw = muat('ews_awlr_riwayat_v1', null), dsb = muat('ews_awlr_tma_v2', null);
     let nDash = 0;
@@ -735,14 +735,15 @@ ${masyarakatHtml}
   /* Berkas berisi TMA saja (format input_TMA_*.csv dashboard: ID, Nama Pos, TMA, Waktu). */
   function terapkanTmaSaja(baris, teks, sumber) {
     if (!S.pos.length) { alert('Muat daftar pos AWLR dulu (koordinat + ambang).'); return; }
-    const tgl = (String(teks).match(/Tanggal:\s*(\d{4}-\d{2}-\d{2})/) || [])[1] || null;
+    const tgl = (String(teks).match(/Tanggal:\s*(\d{4}-\d{2}-\d{2})/) || [])[1] || (String(sumber).match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || null;
     let n = 0, lebihBaru = 0; const tak = [];
     baris.forEach(o => {
       const id = String(bbAmbil(o, 'uid') || '').trim(), nama = o['Nama Pos'] || bbAmbil(o, 'nama') || '';
       const v = bbNum(bbAmbil(o, 'tma')); if (v === null) return;
       const p = S.pos.find(q => (id && q.uid === id) || bbNormNama(q.nama) === bbNormNama(nama));
       if (!p) { tak.push(nama || id); return; }
-      const w = bbAmbil(o, 'waktu') || tgl;
+      const w = bbWaktuIso(bbAmbil(o, 'waktu'), tgl);
+      if (!w) { tak.push((nama || id) + ' (waktu tak terbaca)'); return; }
       if (p.tma !== null && waktuMs(p.waktu) > waktuMs(w)) { lebihBaru++; return; }   // jangan timpa bacaan lebih baru
       p.tma = v; p.waktu = w; p.asal = sumber; n++;
     });
@@ -750,7 +751,12 @@ ${masyarakatHtml}
     S.pos.forEach(p => { if (p.tma !== null) tersimpan[bbNormNama(p.nama)] = { tma: p.tma, waktu: p.waktu }; });
     simpan(KUNCI.tma, tersimpan);
     S.posSumber = (S.posSumber || '') + ` · TMA ${n} pos dari ${sumber}${tgl ? ' (' + tgl + ')' : ''}${lebihBaru ? ` · ${lebihBaru} pos dilewati (sudah punya bacaan lebih baru)` : ''}`;
-    if (tak.length) alert('Tidak cocok dengan pos mana pun: ' + tak.join(', '));
+    if (tak.length) alert('Dilewati: ' + tak.join(', '));
+    // Unggahan di sini hanya mengubah peramban ini (level, tabel, pesan). Peta "Genangan dari AWLR — TMA terkini"
+    // dan halaman pengguna lain dihitung server dari data/tma/ di GitHub.
+    alert(`TMA ${n} pos diterapkan di peramban ini${lebihBaru ? ` (${lebihBaru} pos dilewati karena sudah punya bacaan lebih baru)` : ''}.\n\n` +
+      'Agar peta genangan "TMA terkini" dan semua pengguna ikut berubah, unggah berkas yang sama ke folder data/tma/ ' +
+      'di GitHub (Add file → Upload files). Server memperbaruinya dalam ±2 menit.');
     gambarAwlr(); render();
   }
   function bacaPosTeks(teks, sumber) {
