@@ -9,12 +9,14 @@
   "kab": "banjar",
   "kabTeks": "Kab. Banjar",
   "luarKalsel": false,
-  "lat": -2.4463,
-  "lon": 115.5443,
+  "lat": -3.4558,
+  "lon": 114.9616,
   "ws": "Barito",
   "skema": "relatif",
-  "jarakKab": 133.0,
-  "catatan": [],
+  "jarakKab": 15.1,
+  "catatan": [
+   "Koordinat dikoreksi 24 Des 2026 dari berkas operator 20261223_awlr (sebelumnya koordinat ID 1–6 tertukar antar-bendung)."
+  ],
   "normalLo": 0.0,
   "normalHi": 0.2,
   "tmaW": 0.3,
@@ -26,9 +28,7 @@
    "60/90 cm",
    "90/120 cm"
   ],
-  "warn": [
-   "koordinat 133.0 km dari pusat Kabupaten Banjar — perlu verifikasi"
-  ]
+  "warn": []
  },
  {
   "uid": 2,
@@ -40,12 +40,14 @@
   "kab": "tapin",
   "kabTeks": "Kab. Tapin",
   "luarKalsel": false,
-  "lat": -3.4558,
-  "lon": 114.9616,
+  "lat": -3.0011,
+  "lon": 115.2375,
   "ws": "Barito",
   "skema": "relatif",
-  "jarakKab": 62.1,
-  "catatan": [],
+  "jarakKab": 12.0,
+  "catatan": [
+   "Koordinat dikoreksi 24 Des 2026 dari berkas operator 20261223_awlr (sebelumnya koordinat ID 1–6 tertukar antar-bendung)."
+  ],
   "normalLo": 0.0,
   "normalHi": 0.5,
   "tmaW": 0.5,
@@ -57,9 +59,7 @@
    "100/150 cm",
    "150/200 cm"
   ],
-  "warn": [
-   "koordinat 62.1 km dari pusat Kabupaten Tapin — perlu verifikasi"
-  ]
+  "warn": []
  },
  {
   "uid": 3,
@@ -71,12 +71,14 @@
   "kab": "hss",
   "kabTeks": "Kab. Hulu Sungai Selatan",
   "luarKalsel": false,
-  "lat": -3.0011,
-  "lon": 115.2375,
+  "lat": -2.8592,
+  "lon": 115.2931,
   "ws": "Barito",
   "skema": "relatif",
-  "jarakKab": 23.3,
-  "catatan": [],
+  "jarakKab": 16.3,
+  "catatan": [
+   "Koordinat dikoreksi 24 Des 2026 dari berkas operator 20261223_awlr (sebelumnya koordinat ID 1–6 tertukar antar-bendung)."
+  ],
   "normalLo": 0.0,
   "normalHi": 0.9,
   "tmaW": 0.9,
@@ -100,12 +102,14 @@
   "kab": "hss",
   "kabTeks": "kab. Hulu Sungai Selatan",
   "luarKalsel": false,
-  "lat": -2.5441,
-  "lon": 115.5066,
+  "lat": -2.7353,
+  "lon": 115.3376,
   "ws": "Barito",
   "skema": "relatif",
-  "jarakKab": 38.8,
-  "catatan": [],
+  "jarakKab": 14.2,
+  "catatan": [
+   "Koordinat dikoreksi 24 Des 2026 dari berkas operator 20261223_awlr (sebelumnya koordinat ID 1–6 tertukar antar-bendung)."
+  ],
   "normalLo": 0.0,
   "normalHi": 0.3,
   "tmaW": 0.3,
@@ -129,12 +133,14 @@
   "kab": "hst",
   "kabTeks": "Kab. Hulu Sungai Tengah",
   "luarKalsel": false,
-  "lat": -2.7353,
-  "lon": 115.3376,
+  "lat": -2.5441,
+  "lon": 115.5066,
   "ws": "Barito",
   "skema": "relatif",
-  "jarakKab": 17.7,
-  "catatan": [],
+  "jarakKab": 10.7,
+  "catatan": [
+   "Koordinat dikoreksi 24 Des 2026 dari berkas operator 20261223_awlr (sebelumnya koordinat ID 1–6 tertukar antar-bendung)."
+  ],
   "normalLo": 0.0,
   "normalHi": 0.4,
   "tmaW": 0.4,
@@ -158,12 +164,14 @@
   "kab": "balangan",
   "kabTeks": "Kab. Balangan",
   "luarKalsel": false,
-  "lat": -2.8592,
-  "lon": 115.2931,
+  "lat": -2.4463,
+  "lon": 115.5443,
   "ws": "Barito",
   "skema": "relatif",
-  "jarakKab": 49.9,
-  "catatan": [],
+  "jarakKab": 10.8,
+  "catatan": [
+   "Koordinat dikoreksi 24 Des 2026 dari berkas operator 20261223_awlr (sebelumnya koordinat ID 1–6 tertukar antar-bendung)."
+  ],
   "normalLo": 0.0,
   "normalHi": 0.5,
   "tmaW": 0.51,
