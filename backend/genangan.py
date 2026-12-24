@@ -15,6 +15,8 @@ Prinsip "nol bukan netral":
   · Pos tanpa bacaan / bacaan basi (> tma_maks_jam) / skema elevasi (bendungan) TIDAK dipakai;
     alur yang hanya terjangkau pos seperti itu -> "tidak diketahui", bukan "tidak tergenang".
   · Skenario seragam (+0,5 / +1 / +1,5 / +2 m di semua alur) dihitung terpisah sebagai simulasi.
+  · Pos yang ambangnya "dalam verifikasi — cek lapangan" (verifikasi.py: level menurut ambang
+    >= 2 tingkat di atas riwayat genangan satelit) tidak dipakai untuk peta TMA terkini.
 """
 import datetime as dt
 import json
@@ -30,8 +32,9 @@ WARNA_TAK_TAHU = (0, 0, 0, 0)          # tak diketahui: transparan (dilaporkan d
 
 
 # ============================================================ Δh pos
-def kenaikan_pos(tma_json, titik, tancap, sekarang, maks_jam):
-    """Δh tiap pos yang tertancap. Kembalikan (dipakai{uid: Δh}, laporan[list])."""
+def kenaikan_pos(tma_json, titik, tancap, sekarang, maks_jam, verifikasi=None):
+    """Δh tiap pos yang tertancap. Kembalikan (dipakai{uid: Δh}, laporan[list]).
+    verifikasi: {uid: {...}} pos yang ambangnya dalam verifikasi (verifikasi.py) — tidak dipakai."""
     meta = {str(t["uid"]): t for t in titik}
     bacaan = {str(p["uid"]): p for p in (tma_json or {}).get("pos", [])}
     dipakai, laporan = {}, []
@@ -42,6 +45,9 @@ def kenaikan_pos(tma_json, titik, tancap, sekarang, maks_jam):
             r["status"] = "skema bukan relatif (bendungan) — tidak dipakai"
         elif not b or b.get("tma") is None:
             r["status"] = "tanpa bacaan"
+        elif verifikasi and uid in verifikasi:
+            r["status"] = "ambang dalam verifikasi — cek lapangan (tidak dipakai)"
+            r["verifikasi"] = verifikasi[uid]
         else:
             umur = (sekarang - dt.datetime.fromisoformat(b["waktu"])).total_seconds() / 3600
             if umur > maks_jam:
@@ -312,13 +318,13 @@ def uji_2021(med, km2_px, kab_idx, kab_nama, G, rendah_cm):
             "kurva": kurva_out, "kurva_tanpa_rendah": kurva_tr}
 
 
-def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, cetak=print, pl=None, leg=None):
+def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, cetak=print, pl=None, leg=None, verifikasi=None):
     G = cfg["genangan"]
     sekarang = sekarang or dt.datetime.now(dt.timezone.utc)
     os.makedirs(folder, exist_ok=True)
     from medan import tancap_pos
     tancap = tancap_pos(titik, meta, med["alur90"], med["upa90"], G["radius_tancap_km"])
-    dh, laporan = kenaikan_pos(tma_json, titik, tancap, sekarang, G["tma_maks_jam"])
+    dh, laporan = kenaikan_pos(tma_json, titik, tancap, sekarang, G["tma_maks_jam"], verifikasi)
     for r in laporan:
         r.update({k: tancap[str(r["uid"])][k] for k in ("upa_km2", "geser_km")})
     n_desa = len(gj_desa["features"])
@@ -332,6 +338,7 @@ def hitung(med, meta, cfg, tma_json, titik, folder, gj_desa, sekarang=None, ceta
               "bounds": [[meta["selatan"], meta["barat"]], [meta["utara"], meta["timur"]]],
               "metode": "HAND-FIM: FABDEM 30 m + arah aliran MERIT Hydro; Δh = TMA − batas normal pos (skema relatif)",
               "sumber": meta.get("sumber"), "pos": laporan, "kelas_dalam_m": KELAS_DALAM, "skenario": {},
+              "verifikasi": verifikasi or {},
               "tampil": {"sabuk_km": sabuk, "catatan": "Peta hanya diwarnai sampai %s km di luar batas wilayah; "
                          "perhitungan memakai seluruh DAS." % sabuk},
               "lahan": ({"sumber": leg.get("sumber"), "catatan": cfg["ekonomi"]["_catatan"]} if pl is not None
