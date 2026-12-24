@@ -17,7 +17,7 @@
 <main>
   <div id="bbMap"></div>
   <aside>
-    <div class="tabs"><button data-t="kec" class="on">Kecamatan</button><button data-t="desa">Detail Desa</button><button data-t="awlr">Pos AWLR</button><button data-t="data">Data & Kontak</button><button data-t="dampak">Dampak &amp; Kerugian</button><button data-t="banjir">Riwayat Banjir</button><button data-t="riw">Riwayat WA</button></div>
+    <div class="tabs"><button data-t="kec" class="on">Kecamatan</button><button data-t="desa">Detail Desa</button><button data-t="awlr">Pos AWLR</button><button data-t="data">Data & Kontak</button><button data-t="dampak">Dampak &amp; Kerugian</button><button data-t="banjir">Riwayat Banjir</button><button data-t="andal">Keandalan</button><button data-t="riw">Riwayat WA</button></div>
     <div class="pane on" id="bbPaneKec">
       <div id="bbPeringatan"></div>
       <table><thead><tr><th data-s="kec">Kecamatan</th><th data-s="lv">Level</th><th data-s="tma">TMA</th><th data-s="hujan" class="n">Hujan<br>72 j</th><th data-s="desa" class="n">Desa<br>terpicu</th><th data-s="jiwa" class="n">± Jiwa</th><th>WA</th></tr></thead><tbody id="bbTbKec"></tbody></table>
@@ -51,6 +51,38 @@
     </div>
     <div class="pane" id="bbPaneDampak"><p class="note">Memuat genangan dari muka air sungai…</p></div>
     <div class="pane" id="bbPaneBanjir"><p class="note">Memuat riwayat banjir…</p></div>
+    <div class="pane andal" id="bbPaneAndal">
+      <div id="bbAndalKini"></div>
+      <h3>Hal yang mungkin keliru, dan cara kami menjawabnya</h3>
+      <p class="note">Peringatan di halaman ini adalah perkiraan model dari data pos AWLR, hujan, satelit dan peta medan. Di bawah ini hal-hal yang paling mungkin tidak tepat atau belum sesuai kondisi lapangan, sebabnya, dan jawaban kami bila ditanyakan.</p>
+      <details open><summary>Status Siaga/Awas, padahal di lapangan belum tergenang</summary>
+        <p><b>Sebabnya.</b> Ambang Waspada/Siaga/Awas sebuah pos dan bacaan papan dugaannya bisa memakai titik nol yang berbeda, atau ambangnya belum diperbarui. Contoh 23 Des 2026: S. Riam Kanan terbaca 6,10 m sehingga "Awas" menurut ambang, padahal di lapangan belum ada genangan.</p>
+        <p><b>Jawaban kami.</b> Level kecamatan tidak lagi hanya dari ambang pos. Ambang dibandingkan dengan riwayat genangan satelit 2017–kini pada hujan setinggi yang sama. Bila ambang dua tingkat atau lebih di atas yang didukung riwayat, level mengikuti riwayat, wilayahnya diwarnai <span class="verif">ambang dalam verifikasi — cek lapangan</span>, dan ambang pos itu diajukan untuk dicek bersama BWS. Pos itu juga tidak dipakai untuk peta genangan "TMA terkini"; alur sungainya ditulis "tidak diketahui". Warna ungu bukan berarti aman: petugas diminta melihat langsung.</p></details>
+      <details><summary>Status Normal, padahal sudah ada genangan</summary>
+        <p><b>Sebabnya.</b> Banjir kiriman dari hulu bisa datang walau hujan setempat kecil; genangan bisa juga dari saluran yang tersumbat atau pasang tinggi, yang tidak dimodelkan. Pos terdekat bisa tidak terbaca.</p>
+        <p><b>Jawaban kami.</b> Bacaan TMA tetap boleh menaikkan level satu tingkat di atas riwayat, dan pos yang naik jauh tetap ditampilkan (ungu), tidak dihapus. Laporan lapangan lewat BPBD didahulukan daripada model. "Tidak diketahui" di halaman ini berarti datanya tidak ada, bukan aman.</p></details>
+      <details><summary>Pos AWLR mewakili kecamatan yang keliru</summary>
+        <p><b>Sebabnya.</b> Saat ini kecamatan diwakili pos AWLR terdekat dalam radius 12 km dari pusat kecamatan. Cara ini bisa melompati batas daerah aliran sungai, sehingga pos di satu sungai ikut menentukan status kecamatan yang airnya dari sungai lain.</p>
+        <p><b>Jawaban kami.</b> Sedang diuji zona pengaruh hidrologis tiap pos, yaitu wilayah yang benar-benar mengalir ke ruas sungai pos itu. Uji coba dimulai pada tiga pos (S. Riam Kanan, S. Martapura, S. Amandit); bila cocok diterapkan ke semua pos.</p></details>
+      <details><summary>Lokasi pos AWLR di peta tidak di sungai</summary>
+        <p><b>Sebabnya.</b> Salah ketik atau tertukar saat input. Koordinat pos ID 1–6 sempat tertukar antar-bendung dan dikoreksi 24 Des 2026 dari berkas operator.</p>
+        <p><b>Jawaban kami.</b> Koordinat dicek terhadap jaringan sungai OpenStreetMap. Pos sungai kini berada ≤ 170 m dari alur; embung dan bendung yang jauh dari alur dicatat untuk dikonfirmasi operator.</p></details>
+      <details><summary>Riwayat satelit tidak mencatat banjir yang pernah terjadi</summary>
+        <p><b>Sebabnya.</b> Sentinel-1 melintas tiap 6–12 hari, jadi banjir singkat bisa surut sebelum terpotret. Radar juga meremehkan genangan di permukiman padat dan di bawah tajuk pohon.</p>
+        <p><b>Jawaban kami.</b> Riwayat dipakai sebagai batas bawah. Bila satelit belum pernah melihat genangan, halaman menulis "belum pernah terlihat satelit — bukan jaminan aman", bukan "tidak pernah banjir".</p></details>
+      <details><summary>Prakiraan hujan meleset</summary>
+        <p><b>Sebabnya.</b> Prakiraan Open-Meteo/GFS beresolusi kasar; hujan lebat setempat (konvektif) sulit diramalkan.</p>
+        <p><b>Jawaban kami.</b> Sumber dan jam prakiraan ditampilkan di lencana atas. Ada pilihan <b>Teramati</b> (hujan satelit IMERG) dan simulasi <b>Hujan naik</b> untuk melihat apa yang terjadi bila hujan lebih besar dari prakiraan.</p></details>
+      <details><summary>Luas dan kedalaman genangan di dataran rendah dan daerah pasang surut</summary>
+        <p><b>Sebabnya.</b> Peta medan FABDEM punya galat ±1–2 m di dataran datar. Tinggi nol model adalah muka air saat peta medan direkam, bukan nol papan duga. Banjarmasin, Barito Kuala dan pesisir Tanah Laut dikendalikan pasang laut yang belum dimodelkan.</p>
+        <p><b>Jawaban kami.</b> Peta genangan diberi label perkiraan dan diuji terhadap banjir Januari 2021 (skor kecocokan per kabupaten ditampilkan di tab Dampak). Di wilayah pasang surut, pengamatan setempat lebih dipercaya daripada peta model.</p></details>
+      <details><summary>Bacaan TMA sudah lama</summary>
+        <p><b>Sebabnya.</b> Sebagian pos dibaca harian atau diunggah manual, sehingga bisa terlambat.</p>
+        <p><b>Jawaban kami.</b> Bacaan lama tidak dibuang, karena membuangnya bisa menurunkan level justru saat air tinggi. Bacaan ditandai "lama" atau "basi" beserta umurnya.</p></details>
+      <details><summary>Jumlah jiwa terdampak</summary>
+        <p><b>Sebabnya.</b> Di luar kawasan Banjarbakula, jumlah penduduk desa diperkirakan dari sebaran GHSL 2020, bukan data kependudukan desa.</p>
+        <p><b>Jawaban kami.</b> Angkanya ditandai ± atau * sebagai perkiraan, sampai data Dukcapil per desa tersedia.</p></details>
+    </div>
     <div class="pane" id="bbPaneRiw">
       <p class="note">Catatan pesan yang dibuka/dikirim dari halaman ini (peramban ini saja). Level yang sama tidak disarankan dikirim ulang sebelum <span id="bbCooldown"></span> jam.</p>
       <table><thead><tr><th>Waktu</th><th>Kecamatan</th><th>Level</th><th>Jalur</th></tr></thead><tbody id="bbTbRiw"></tbody></table>
