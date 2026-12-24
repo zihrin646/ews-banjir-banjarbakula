@@ -294,6 +294,27 @@ const sr = C.bbSimRiwayat(rKv, 120, 100, titik);
 cek('W7 simulasi riwayat: km2 = fraksi x lahan, lalu setara dh', [sr.km50, sr.km90, sr.s50.dh, sr.s90.dh, sr.s90.lewat], [20, 40, 1, 2, true]);
 cek('W8 lahan tak diketahui -> km2 null', C.bbSimRiwayat(rKv, 120, null, titik).km50, null);
 
+// ---- V: level berpatokan riwayat genangan + "ambang dalam verifikasi — cek lapangan" (24 Des 2026)
+cek('V1 tingkat riwayat dari peluang', [0, 0.24, 0.25, 0.49, 0.5, 0.74, 0.75, 1].map(p => C.bbLevelRiwayat({ peluang: p })), [0, 0, 1, 1, 2, 2, 3, 3]);
+cek('V2 tanpa peluang: jelas tidak -> 0, tak diketahui -> null', [C.bbLevelRiwayat({ peluang: null, waspada: false }), C.bbLevelRiwayat({ peluang: null, waspada: null }), C.bbLevelRiwayat(null)], [0, null, null]);
+cek('V3 TMA satu tingkat di atas riwayat: TMA dipakai', C.bbPaduTma(2, 1), { level: 2, verifikasi: false, sumber: 'tma', levelTma: 2, levelRiw: 1 });
+cek('V4 TMA >= 2 tingkat di atas riwayat: ikut riwayat + verifikasi (kasus S. Riam Kanan)', C.bbPaduTma(3, 0), { level: 0, verifikasi: true, sumber: 'riwayat', levelTma: 3, levelRiw: 0 });
+cek('V5 riwayat lebih tinggi: riwayat dipakai', C.bbPaduTma(0, 2).level, 2);
+cek('V6 tanpa riwayat: TMA apa adanya; tanpa TMA: riwayat; keduanya null', [C.bbPaduTma(3, null).level, C.bbPaduTma(null, 1).level, C.bbPaduTma(null, null).level], [3, 1, null]);
+cek('V7 pos diragukan tak boleh menaikkan level di kecamatan lain', C.bbPaduTma(3, 2, true), { level: 2, verifikasi: true, sumber: 'riwayat', levelTma: 3, levelRiw: 2 });
+cek('V8 pos diragukan, TMA tidak di atas riwayat: tanpa tanda', C.bbPaduTma(1, 2, true).verifikasi, false);
+const ragu = C.bbPosDiragukan([{ pos: { uid: '37', nama: 'S. Riam Kanan' }, levelTma: 3, levelRiw: 0 },
+  { pos: { uid: '28', nama: 'S. Martapura' }, levelTma: 1, levelRiw: 0 }, { pos: { uid: null, nama: 'Pos X' }, levelTma: 2, levelRiw: 0 },
+  { pos: null, levelTma: null, levelRiw: 2 }]);
+cek('V9 daftar pos diragukan', [...ragu].sort(), ['37', 'nama:Pos X']);
+const pp = C.bbPemicuPadu(C.bbPaduTma(3, 1), 120);
+cek('V10 pemicu paduan: kelas & sebab & tanda', [pp.kelas, pp.sebab, pp.verifikasi], [1, ['riwayat', 'hujan'], true]);
+cek('V11 pemicu paduan dari TMA', C.bbPemicuPadu(C.bbPaduTma(2, 2), 0).sebab, ['tma', 'riwayat']);
+const pv = C.bbPesanKecamatan({ kec: 'KARANG INTAN', kab: 'BANJAR' }, [], { waktu: 'x', metode: 'h', hujan72: 20, modeHujan: 'prakiraan',
+  pemicu: C.bbPemicuPadu(C.bbPaduTma(3, 0), 20), tma: { pos: { nama: 'S. Riam Kanan', tma: 6.1, waspada: 5, siaga: 5.5, awas: 5.75 }, kesegaran: 'segar' },
+  riwayat: null, eskalasi: null, padu: C.bbPaduTma(3, 0) });
+cek('V12 pesan WA memuat tanda verifikasi dan level riwayat', [/Ambang dalam verifikasi — cek lapangan/.test(pv.teks), /setara Awas/.test(pv.teks), pv.level], [true, true, 0]);
+
 console.log(`\n${lulus} lulus, ${gagal} gagal`);
 process.exit(gagal ? 1 : 0);
 
