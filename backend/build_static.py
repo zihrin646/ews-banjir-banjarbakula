@@ -22,6 +22,7 @@ Keluaran (OUT_DIR, default ../site):
   api/validasi/*.csv + putusan_*.txt · api/validasi.json
   api/riwayat/baris.csv + bulan.txt + lahan.csv · api/riwayat.json
   api/genangan.json + api/genangan/*.png · status.json · health
+  api/verifikasi.json (pos "ambang dalam verifikasi — cek lapangan", ikut langkah genangan)
   api/pilot_pos.json + api/pilot/pos_*.png (uji coba zona pengaruh pos & kalibrasi ambang; bila config "pilot")
 
 Langkah yang gagal TIDAK menimpa berkas lama: halaman tetap menampilkan data
@@ -130,14 +131,39 @@ def main():
                 _cache["med"], _cache["meta"] = medan.muat(MEDAN)
             return _cache["med"], _cache["meta"]
 
+        def _verifikasi(titik, tma_json):
+            """Pos 'ambang dalam verifikasi — cek lapangan' (aturan sama dengan halaman). Gagal -> {} (tidak menahan peta)."""
+            try:
+                import verifikasi
+                baca = lambda p: json.load(open(p, encoding="utf-8")) if os.path.exists(p) else None
+                kec = baca(os.path.join(HERE, "..", "web", "data", "kecamatan_kalsel.json")) or []
+                v = verifikasi.pos_diragukan(titik, tma_json, baca(os.path.join(OUT, "api", "riwayat.json")),
+                                             baca(os.path.join(OUT, "api", "dinamis.json")), kec)
+                for uid, e in v.items():
+                    print("verifikasi pos %s %s: ambang %d tingkat di atas riwayat di %s" % (uid, e["nama"], e["level_tma"],
+                          ", ".join(x[1] for x in e["kecamatan"])), flush=True)
+                return v
+            except Exception:
+                traceback.print_exc()
+                return {}
+
         def _gen():
             med, meta = _medan()
             p_tma = os.path.join(OUT, "api", "tma.json")
             tma_json = json.load(open(p_tma, encoding="utf-8")) if os.path.exists(p_tma) else None
             titik = json.load(open(os.path.join(HERE, "data", "awlr_titik.json"), encoding="utf-8"))
             pl, leg = genangan.muat_pl(os.path.join(HERE, "data", "pl30.png"), meta)
+            ver = _verifikasi(titik, tma_json)
+            # Berkas kecil untuk halaman lain (dashboard terpadu) — tanpa memuat genangan.json yang besar.
+            tulis("api/verifikasi.json", {"generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                          "label": "ambang dalam verifikasi — cek lapangan",
+                                          "aturan": "level menurut ambang pos >= 2 tingkat di atas tingkat riwayat genangan satelit "
+                                                    "(peluang hujan 7 hari setinggi ini disertai genangan: <25 % Normal, 25–50 % Waspada, "
+                                                    "50–75 % Siaga, >=75 % Awas) di kecamatan mana pun yang dikendalikan pos itu",
+                                          "pos": ver})
             r = genangan.hitung(med, meta, cfg, tma_json, titik, os.path.join(OUT, "api", "genangan"),
-                                ee_umum.muat_geojson("desa_ee.geojson"), cetak=lambda *a: print(*a, flush=True), pl=pl, leg=leg)
+                                ee_umum.muat_geojson("desa_ee.geojson"), cetak=lambda *a: print(*a, flush=True), pl=pl, leg=leg,
+                                verifikasi=ver)
             tulis("api/genangan.json", r)
         langkah("api/genangan.json", _gen)
 
