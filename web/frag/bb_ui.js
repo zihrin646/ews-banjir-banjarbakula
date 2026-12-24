@@ -441,6 +441,25 @@
       ${u.kurang_andal && u.kurang_andal.length ? `<p class="note">⚠ = CSI di bawah ${bbFmt(u.csi_andal_min, 2)}: simulasi kenaikan seragam kurang andal di kabupaten/kota itu.</p>` : ''}
       ${G.tampil ? `<p class="note">${G.tampil.catatan}</p>` : ''}`;
   }
+  /* ---------- Statistik kunjungan (24 Des 2026) — /_ews_kunjungan.php di itto-pd92722.com.
+     Server tidak menyimpan alamat IP; lokasi = perkiraan Cloudflare dari jaringan, bukan GPS. */
+  const escK = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function namaNegara(c) { if (c === 'XX') return 'tak diketahui'; try { return new Intl.DisplayNames(['id'], { type: 'region' }).of(c) || c; } catch (e) { return c; } }
+  function gambarKunjungan(k) {
+    const el = $('bbKunj'); if (!el || !k || typeof k.unik !== 'number') return;
+    const lok = (k.lokasi || []).map(([n, v]) => { const b = String(n).split(', '); const c = b.pop(); return [[...b, namaNegara(c)].join(', '), v]; });
+    const maks = Math.max(1, ...lok.map(x => x[1]));
+    const tgl = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }); };
+    el.innerHTML = `<details><summary>${bbFmt(k.unik, 0)} pengunjung · hari ini ${bbFmt(k.unik_hari_ini, 0)}</summary><div class="isi">` +
+      `<b>Sejak ${tgl(k.sejak)}:</b> ${bbFmt(k.unik, 0)} pengunjung (${bbFmt(k.total, 0)} kali halaman dibuka). Hari ini ${bbFmt(k.unik_hari_ini, 0)} pengunjung, ${bbFmt(k.hari_ini, 0)} kali dibuka.` +
+      (lok.length ? `<br><b>Lokasi pengunjung${k.kota_tersedia || lok.some(x => x[0].includes(',')) ? '' : ' (tingkat negara)'}:</b><ol>` +
+        lok.map(([n, v]) => `<li>${escK(n)} — ${bbFmt(v, 0)}<span class="bar" style="width:${Math.round(60 * v / maks)}px"></span></li>`).join('') + '</ol>' : '') +
+      '<span class="note">Lokasi perkiraan dari jaringan internet, bukan GPS. Alamat IP tidak disimpan; satu orang dihitung sekali per hari.</span></div></details>';
+  }
+  async function catatKunjungan() {
+    if (!/(^|\.)itto-pd92722\.com$/.test(location.hostname)) return;   // hanya situs resmi, bukan salinan/uji lokal
+    try { const r = await fetch('/_ews_kunjungan.php', { method: 'POST', cache: 'no-store' }); if (r.ok) gambarKunjungan(await r.json()); } catch (e) { /* statistik tidak boleh mengganggu peringatan */ }
+  }
   /* Tab Keandalan: pos yang ambangnya sedang diverifikasi saat ini (catatan tetap ada di bb_panel.html). */
   function gambarAndal() {
     const el = $('bbAndalKini'); if (!el) return;
@@ -943,6 +962,7 @@ ${masyarakatHtml}
     S.pilih = null; tulisSub(); fitWil(); gambarKontak(); render();
   };
   gambarKontak(); gambarRiwayat(); gambarAwlr(); render();
+  catatKunjungan();
   window.BB_UI = { peta, bukaDesa, fiturDesa };
   muatOtomatis(); muatHujan();
 })();
