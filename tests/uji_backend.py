@@ -223,6 +223,22 @@ cek("G14 kurva riwayat: hujan 7 hari >= 100 mm (3 pemotretan)", kv[100], [100, 3
 cek("G15 kurva: baris tanpa pemotretan -> None, bukan 0", kv[300], [300, 0, None, None, None, None])
 cek("G16 kurva ikut dihitung untuk gabungan sekitar", "kurva" in d2["sekitar"], True)
 
+# ---- verifikasi.py: pos "ambang dalam verifikasi — cek lapangan" (cermin bb_core.js, 24 Des 2026)
+import verifikasi as VF  # noqa: E402
+rw1 = {"sumber": "kecamatan", "n_banjir": 3, "tabel": [[50, 10, 1], [100, 6, 3], [150, 2, 2]]}
+cek("V1 tingkat riwayat dari peluang (baris >= 3 pemotretan)", [VF.level_riwayat(rw1, 60), VF.level_riwayat(rw1, 120), VF.level_riwayat(rw1, 200)], [0, 2, 2])
+cek("V2 di bawah baris terkecil -> 0; tanpa hujan -> None", [VF.level_riwayat(rw1, 20), VF.level_riwayat(rw1, None), VF.level_riwayat(None, 50)], [0, None, None])
+tt = [{"uid": 37, "nama": "S. Riam Kanan", "lat": -3.41, "lon": 114.92, "tmaW": 5.0, "tmaS": 5.5, "tmaA": 5.75},
+      {"uid": 28, "nama": "S. Martapura", "lat": -3.30, "lon": 114.77, "tmaW": 9.0, "tmaS": 9.3, "tmaA": 9.5}]
+kk = [{"kab": "BANJAR", "kec": "KARANG INTAN", "lat": -3.43, "lon": 114.95}, {"kab": "BANJAR", "kec": "JAUH", "lat": -2.0, "lon": 116.0}]
+rr = {"kecamatan": {"BANJAR|KARANG INTAN": rw1}}
+dd = {"kecamatan": [{"kab": "BANJAR", "kec": "KARANG INTAN", "rain72_mm": 20.0, "rain_fcst72_mm": 40.0}]}
+v = VF.pos_diragukan(tt, {"pos": [{"uid": 37, "tma": 6.1}, {"uid": 28, "tma": 2.6}]}, rr, dd, kk)
+cek("V3 Awas menurut ambang vs riwayat Normal -> diragukan", (list(v), v["37"]["level_tma"], v["37"]["kecamatan"]), (["37"], 3, [["BANJAR", "KARANG INTAN", 0]]))
+v2 = VF.pos_diragukan(tt, {"pos": [{"uid": 37, "tma": 5.1}]}, rr, dd, kk)
+cek("V4 selisih satu tingkat -> tidak diragukan", v2, {})
+cek("V5 tanpa riwayat/hujan -> tidak diragukan (tidak diketahui bukan bukti)", VF.pos_diragukan(tt, {"pos": [{"uid": 37, "tma": 6.1}]}, None, None, kk), {})
+
 print("\n%d lulus, %d gagal" % (lulus, gagal))
 sys.exit(1 if gagal else 0)
 
