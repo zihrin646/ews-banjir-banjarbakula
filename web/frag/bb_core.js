@@ -208,6 +208,47 @@ function bbPemicu(levelTma, hujan72) {
   return { kelas, status: BB_LEVEL[kelas], sebab, lengkap: levelTma !== null && kh !== null };
 }
 
+/* ---------- Level berpatokan riwayat genangan + verifikasi ambang AWLR (24 Des 2026)
+ * Tingkat riwayat = peluang historis bahwa hujan 7 hari setinggi ini disertai genangan luar biasa
+ * (Sentinel-1 vs IMERG, bbRiwayatBanding): < 25 % Normal · 25–50 % Waspada · 50–75 % Siaga · >= 75 % Awas.
+ * Level TMA (tangga ambang BWS) dipadukan dengan tingkat riwayat:
+ *  - TMA paling banyak satu tingkat di atas riwayat: pakai yang lebih tinggi;
+ *  - TMA dua tingkat atau lebih di atas riwayat: ambang pos diragukan (contoh 24 Des: S. Riam Kanan
+ *    6,10 m "Awas" padahal lapangan kering) -> pakai tingkat riwayat dan tandai BB_VERIF. TMA tetap
+ *    ditampilkan apa adanya, tidak dibuang diam-diam;
+ *  - tanpa riwayat: level TMA apa adanya; tanpa TMA: tingkat riwayat. Keduanya null -> null. */
+const BB_RIW_JENJANG = [0.25, 0.5, 0.75];
+const BB_VERIF = 'ambang dalam verifikasi — cek lapangan';
+function bbLevelRiwayat(b) {
+  if (!b) return null;
+  if (b.peluang === null || b.peluang === undefined) return b.waspada === false ? 0 : null;
+  return BB_RIW_JENJANG.filter(j => b.peluang >= j).length;
+}
+function bbPaduTma(levelTma, levelRiw, posDiragukan) {
+  const t = levelTma === undefined ? null : levelTma, r = levelRiw === undefined ? null : levelRiw;
+  if (t === null) return { level: r, verifikasi: false, sumber: r === null ? null : 'riwayat', levelTma: t, levelRiw: r };
+  if (r === null) return { level: t, verifikasi: !!posDiragukan && t > 0, sumber: 'tma', levelTma: t, levelRiw: r };
+  if (t - r >= 2 || (posDiragukan && t > r)) return { level: r, verifikasi: true, sumber: 'riwayat', levelTma: t, levelRiw: r };
+  return { level: Math.max(t, r), verifikasi: false, sumber: t > r ? 'tma' : t < r ? 'riwayat' : 'tma+riwayat', levelTma: t, levelRiw: r };
+}
+/* Pos yang ambangnya diragukan: di kecamatan mana pun yang dikendalikannya, levelnya >= 2 tingkat di
+   atas tingkat riwayat. Ambang yang diragukan tidak boleh menaikkan level di kecamatan lain juga
+   (24 Des: S. Riam Kanan "Awas" ikut mengangkat Martapura Timur). baris = [{pos, levelTma, levelRiw}]. */
+function bbKunciPos(p) { return p.uid !== null && p.uid !== undefined ? String(p.uid) : 'nama:' + p.nama; }
+function bbPosDiragukan(baris) {
+  const s = new Set();
+  (baris || []).forEach(b => { if (b && b.pos && b.levelTma !== null && b.levelTma !== undefined &&
+    b.levelRiw !== null && b.levelRiw !== undefined && b.levelTma - b.levelRiw >= 2) s.add(bbKunciPos(b.pos)); });
+  return s;
+}
+/* bbPemicu dengan level paduan: sebab menyebut sumbernya (tma / riwayat), plus tanda verifikasi. */
+function bbPemicuPadu(padu, hujan72) {
+  const p = bbPemicu(padu ? padu.level : null, hujan72);
+  if (padu && padu.level) p.sebab = p.sebab.filter(s => s !== 'tma').concat(padu.sumber === 'tma+riwayat' ? ['tma', 'riwayat'] : [padu.sumber]).sort((a, b) => a === 'hujan' ? 1 : b === 'hujan' ? -1 : 0);
+  p.verifikasi = !!(padu && padu.verifikasi);
+  return p;
+}
+
 /* Taksiran jiwa di zona: penduduk Dukcapil × sebaran GHSL bila data desa ada (Banjarbakula);
    selain itu langsung jumlah jiwa GHSL di zona. null bila tak terbaca (bukan 0). */
 function bbJiwa(desa, popZ, popT) {
@@ -463,6 +504,9 @@ function bbPesanKecamatan(kec, hasil, ctx) {
   else s.push('TMA: tidak ada pos AWLR terbaca');
   s.push(ctx.hujan72 === null ? 'Hujan 72 jam: tidak tersedia' : `Hujan ${ctx.modeHujan} 72 jam: ${bbFmt(ctx.hujan72, 0)} mm`);
   L.push('Pemicu: ' + s.join(' | '));
+  if (ctx.padu && ctx.padu.verifikasi && ctx.tma.pos)
+    L.push(`⚠ ${BB_VERIF.charAt(0).toUpperCase() + BB_VERIF.slice(1)}: menurut ambang pos ${ctx.tma.pos.nama} TMA setara ${BB_LEVEL[ctx.padu.levelTma]}, ` +
+      `tetapi riwayat genangan di sini hanya mendukung ${ctx.padu.levelRiw === null ? 'tingkat yang belum diketahui' : BB_LEVEL[ctx.padu.levelRiw]}. Level di atas mengikuti riwayat; mohon dicek di lapangan.`);
   if (ctx.riwayat && ctx.riwayat.nBanjir && ctx.riwayat.ambang !== null)
     L.push(`Riwayat satelit: genangan luar biasa biasanya mulai setelah hujan 7 hari ≥ ${bbFmt(ctx.riwayat.ambang)} mm` +
       `${ctx.riwayat.sumber === 'sekitar' ? ' (kec. sekitar)' : ''}` +
@@ -586,5 +630,6 @@ if (typeof module !== 'undefined') module.exports = { BB_CONFIG, BB_LEVEL, bbCsv
   bbTautanWa, bbPerluKirim, bbKesegaran, bbUmurJam, bbWaktuIso, bbWaktuMs, bbNum, titleCase,
   bbRingkasDesa, bbTabelZona, bbProfilDesa, bbPesanDesa, bbHujanSkenario, bbMarginHujan,
   bbRiwayatBanding, bbRiwayatKalimat, bbHujan7, BB_RIW_PELUANG, bbJiwa, BB_BANJARBAKULA, bbDalamWilayah, bbProfilPerkiraan,
-  bbTargetRiwayat, bbEskalasi, bbKalimatEskalasi, bbKurvaRiwayat, bbSetaraDh, bbDesaPadaDh, bbSimRiwayat };
+  bbTargetRiwayat, bbEskalasi, bbKalimatEskalasi, bbKurvaRiwayat, bbSetaraDh, bbDesaPadaDh, bbSimRiwayat,
+  BB_RIW_JENJANG, BB_VERIF, bbLevelRiwayat, bbPaduTma, bbPemicuPadu, bbPosDiragukan, bbKunciPos };
 
