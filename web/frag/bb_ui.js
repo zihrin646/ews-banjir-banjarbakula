@@ -97,6 +97,8 @@
     });
     // Tahap 2: pos yang ambangnya jauh di atas riwayat genangan -> "ambang dalam verifikasi — cek lapangan".
     S.posRagu = bbPosDiragukan(pra.map(x => ({ pos: x.tma.pos, levelTma: x.tma.level, levelRiw: x.levelRiw })));
+    // Daftar dari server (peta genangan, prakiraan GFS) digabung supaya peta dan tabel memakai pos yang sama.
+    if (S.gen && S.gen.verifikasi) Object.keys(S.gen.verifikasi).forEach(u => S.posRagu.add(String(u)));
     S.hasil = pra.map(x => {
       const { kec, tma, din, prak, hujan, hujan7, riwKec, riw } = x;
       const padu = bbPaduTma(tma.level, x.levelRiw, !!(tma.pos && S.posRagu.has(bbKunciPos(tma.pos))));
@@ -226,7 +228,7 @@
       || '<tr><td colspan="4" class="note">Belum ada.</td></tr>';
   }
 
-  function render() { hitung(); const kr = [...S.posRagu].sort().join(); if (kr !== S.kunciRagu) { S.kunciRagu = kr; gambarAwlr(); } gambarPeta(); gambarTabel(); gambarBadge(); gambarBanjir(); gambarDampak(); if (S.genSk === 'riwayat') gambarGen(); if (S.desaPilih) gambarDetailDesa(); }
+  function render() { hitung(); const kr = [...S.posRagu].sort().join(); if (kr !== S.kunciRagu) { S.kunciRagu = kr; gambarAwlr(); } gambarPeta(); gambarTabel(); gambarBadge(); gambarBanjir(); gambarDampak(); gambarAndal(); if (S.genSk === 'riwayat') gambarGen(); if (S.desaPilih) gambarDetailDesa(); }
 
   /* ---------------- WA */
   function waktuWita() { return new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar', dateStyle: 'short', timeStyle: 'short' }); }
@@ -439,13 +441,26 @@
       ${u.kurang_andal && u.kurang_andal.length ? `<p class="note">⚠ = CSI di bawah ${bbFmt(u.csi_andal_min, 2)}: simulasi kenaikan seragam kurang andal di kabupaten/kota itu.</p>` : ''}
       ${G.tampil ? `<p class="note">${G.tampil.catatan}</p>` : ''}`;
   }
+  /* Tab Keandalan: pos yang ambangnya sedang diverifikasi saat ini (catatan tetap ada di bb_panel.html). */
+  function gambarAndal() {
+    const el = $('bbAndalKini'); if (!el) return;
+    const per = {};
+    S.hasil.filter(h => h.padu.verifikasi && h.tma.pos).forEach(h => {
+      const k = bbKunciPos(h.tma.pos), o = per[k] || (per[k] = { p: h.tma.pos, lvT: h.padu.levelTma, kec: [] });
+      o.kec.push(`${titleCase(h.kec.kec)} (riwayat: ${h.padu.levelRiw === null ? 'tak diketahui' : BB_LEVEL[h.padu.levelRiw]})`); });
+    const daftar = Object.values(per);
+    el.innerHTML = daftar.length ? `<h3>Saat ini: <span class="verif">${BB_VERIF}</span></h3><table><thead><tr><th>Pos</th><th>TMA</th><th>Kecamatan</th></tr></thead><tbody>` +
+      daftar.map(o => `<tr><td>${o.p.nama}</td><td>${bbFmt(o.p.tma, 2)} m<br><span class="note">menurut ambang: ${BB_LEVEL[o.lvT]}</span></td><td>${o.kec.join(', ')}</td></tr>`).join('') +
+      '</tbody></table><p class="note">Level kecamatan ini mengikuti riwayat genangan satelit. Mohon dicek di lapangan; hasilnya menjadi bahan verifikasi ambang bersama BWS.</p>'
+      : '<p class="note">Saat ini tidak ada pos yang ambangnya jauh berbeda dari riwayat genangan.</p>';
+  }
   function gambarDampak() {
     const el = $('bbPaneDampak'); if (!el) return;
     if (!S.gen) { el.innerHTML = '<p class="note">Genangan dari muka air sungai belum dihitung server. Jalankan workflow mode <b>semua</b> sekali untuk membangun cache medan (FABDEM).</p>'; return; }
     if (S.genSk === 'riwayat') { el.innerHTML = `<p class="note">Peta: <b>simulasi berbasis riwayat banjir</b> — tiap desa diwarnai menurut bagian luasnya yang diperkirakan basah (median kejadian serupa) pada hujan 7 hari ${labelH7()}. Warna: &lt; 5 % · 5–15 % · 15–30 % · ≥ 30 % luas desa. Klik desa untuk rincian dan tangga "bila hujan terus naik".</p>`; return; }
     const sk = genAktif(), G = S.gen;
     const pos = (G.pos || []).map(r => `<tr><td>${r.nama || r.uid}</td><td>${r.status}</td><td class="n">${r.dh === null ? '–' : '+' + bbFmt(r.dh, 2) + ' m'}</td></tr>`).join('');
-    const metode = `<p class="note"><b>Metode.</b> ${G.metode}. Pos AWLR hanya mencatat tinggi relatif, jadi yang dipakai <i>kenaikan</i> muka air di atas batas normal tiap pos; nilainya diteruskan sepanjang alur sungai (≤ 20 km dari pos) lalu ke lahan yang HAND-nya (tinggi di atas alur tempat air mengalir) lebih rendah. Pos tanpa bacaan segar tidak dipakai, dan alurnya ditandai tidak diketahui (tidak diwarnai). ${G.sumber || ''}</p>`;
+    const metode = `<p class="note"><b>Metode.</b> ${G.metode}. Pos AWLR hanya mencatat tinggi relatif, jadi yang dipakai <i>kenaikan</i> muka air di atas batas normal tiap pos; nilainya diteruskan sepanjang alur sungai (≤ 20 km dari pos) lalu ke lahan yang HAND-nya (tinggi di atas alur tempat air mengalir) lebih rendah. Pos tanpa bacaan segar, dan pos yang <span class="verif">ambang dalam verifikasi — cek lapangan</span>, tidak dipakai; alurnya ditandai tidak diketahui (tidak diwarnai). ${G.sumber || ''}</p>`;
     if (!sk) { el.innerHTML = `<p class="note">Pilih skenario di kotak <b>Genangan dari AWLR + FABDEM</b> pada peta.${G.skenario.aktual && !G.skenario.aktual.tersedia ? ' TMA terkini: ' + G.skenario.aktual.alasan + '.' : ''}</p>
       <h3>Status pos AWLR</h3><table><thead><tr><th>Pos</th><th>Status</th><th class="n">Δh</th></tr></thead><tbody>${pos}</tbody></table>${ujiHtml(G)}${metode}`; return; }
     const perKec = {};
@@ -874,7 +889,7 @@ ${masyarakatHtml}
   document.querySelectorAll('.bb .tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.bb .tabs button').forEach(x => x.classList.toggle('on', x === b));
     document.querySelectorAll('.bb .pane').forEach(p => p.classList.remove('on'));
-    $({ kec: 'bbPaneKec', desa: 'bbPaneDesa', awlr: 'bbPaneAwlr', data: 'bbPaneData', riw: 'bbPaneRiw', banjir: 'bbPaneBanjir', dampak: 'bbPaneDampak' }[b.dataset.t]).classList.add('on'); });
+    $({ kec: 'bbPaneKec', desa: 'bbPaneDesa', awlr: 'bbPaneAwlr', data: 'bbPaneData', riw: 'bbPaneRiw', banjir: 'bbPaneBanjir', dampak: 'bbPaneDampak', andal: 'bbPaneAndal' }[b.dataset.t]).classList.add('on'); });
   $('bbTbKec').addEventListener('click', e => {
     const w = e.target.closest('[data-wa]'); if (w) { waKecamatan(w.dataset.wa); return; }
     const tr = e.target.closest('tr[data-k]'); if (tr) pilihKec(tr.dataset.k); });
