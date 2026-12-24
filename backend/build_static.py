@@ -22,6 +22,7 @@ Keluaran (OUT_DIR, default ../site):
   api/validasi/*.csv + putusan_*.txt · api/validasi.json
   api/riwayat/baris.csv + bulan.txt + lahan.csv · api/riwayat.json
   api/genangan.json + api/genangan/*.png · status.json · health
+  api/pilot_pos.json + api/pilot/pos_*.png (uji coba zona pengaruh pos & kalibrasi ambang; bila config "pilot")
 
 Langkah yang gagal TIDAK menimpa berkas lama: halaman tetap menampilkan data
 sah terakhir, dan umurnya terlihat dari 'generated'.
@@ -122,8 +123,15 @@ def main():
         import genangan
         import medan
 
+        _cache = {}
+
+        def _medan():
+            if "med" not in _cache:
+                _cache["med"], _cache["meta"] = medan.muat(MEDAN)
+            return _cache["med"], _cache["meta"]
+
         def _gen():
-            med, meta = medan.muat(MEDAN)
+            med, meta = _medan()
             p_tma = os.path.join(OUT, "api", "tma.json")
             tma_json = json.load(open(p_tma, encoding="utf-8")) if os.path.exists(p_tma) else None
             titik = json.load(open(os.path.join(HERE, "data", "awlr_titik.json"), encoding="utf-8"))
@@ -132,6 +140,18 @@ def main():
                                 ee_umum.muat_geojson("desa_ee.geojson"), cetak=lambda *a: print(*a, flush=True), pl=pl, leg=leg)
             tulis("api/genangan.json", r)
         langkah("api/genangan.json", _gen)
+
+        if cfg.get("pilot", {}).get("pos"):
+            import pilot_pos
+
+            def _pilot():
+                med, meta = _medan()
+                p_tma = os.path.join(OUT, "api", "tma.json")
+                tma_json = json.load(open(p_tma, encoding="utf-8")) if os.path.exists(p_tma) else None
+                titik = json.load(open(os.path.join(HERE, "data", "awlr_titik.json"), encoding="utf-8"))
+                tulis("api/pilot_pos.json", pilot_pos.hitung(med, meta, cfg, titik, tma_json, ee_umum.muat_geojson("desa_ee.geojson"),
+                                                             os.path.join(OUT, "api", "pilot"), cetak=lambda *a: print(*a, flush=True)))
+            langkah("api/pilot_pos.json", _pilot)
     else:
         print("Lewati genangan AWLR: cache medan belum ada (jalankan mode semua/medan sekali)", flush=True)
 
