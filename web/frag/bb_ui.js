@@ -6,6 +6,7 @@
   const muat = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const kunciKec = k => k.kab + '|' + k.kec;
   const WARNA = ['#c7e9c0', '#fee08b', '#fc8d59', '#d73027'], NA = '#bdbdbd';
+  const VERIF = '#a78bfa', VERIF_GARIS = '#6d28d9';   // ungu: ambang dalam verifikasi — cek lapangan
 
   const S = {
     metode: 'h', modeHujan: 'prakiraan', skenarioMm: 150, faktor: 1.5, tambahMm: 0,
@@ -57,6 +58,7 @@
   leg.onAdd = () => { const d = L.DomUtil.create('div', 'legend');
     d.innerHTML = `<details${HP ? '' : ' open'}><summary>Legenda · status desa</summary>` + BB_LEVEL.map((n, i) => `<i style="background:${WARNA[i]}"></i>${n}`).join('<br>') +
       `<br><i style="background:${NA}"></i>Tidak diketahui<br><i style="background:#fc8d59;opacity:.35;border-style:dashed"></i>Terpicu, zona belum ada/0 km²<br>` +
+      `<i style="background:${VERIF};border-color:${VERIF_GARIS}"></i>Ambang dalam verifikasi — cek lapangan<br>` +
       '<span style="font-size:11px;color:#555">● pos AWLR (warna = level)</span>' +
       '<br><i style="background:none;border:2px solid #1d4ed8"></i>Genangan teramati Sentinel-1' +
       '<br><b style="font-size:11px">Genangan dari muka air sungai</b><br>' + GEN_KELAS.map(k => `<i style="background:${k[1]}"></i>${k[0]}`).join('<br>') +
@@ -80,25 +82,34 @@
   /* ---------------- HITUNG */
   function hitung() {
     const now = Date.now();
-    S.hasil = BB_KEC.map((kec, i) => {
+    // Tahap 1: TMA, hujan dan tingkat riwayat genangan tiap kecamatan.
+    const pra = BB_KEC.map((kec, i) => {
       const tma = bbTmaKecamatan(kec, S.pos, now);
       const din = S.dinKec[kunciKec(kec)] || null;
       // Prakiraan: Open-Meteo langsung dari peramban; cadangan GFS dari server (GitHub Actions).
       const prak = S.hujanPrak ? S.hujanPrak[i] : (din && din.rain_fcst72_mm !== undefined ? din.rain_fcst72_mm : null);
       const hujan = S.modeHujan === 'seragam' ? S.skenarioMm : S.modeHujan === 'naik' ? bbHujanSkenario(prak, S.faktor, S.tambahMm)
         : S.modeHujan === 'teramati' ? (din ? din.rain72_mm : null) : prak;
-      const pemicu = bbPemicu(tma.level, hujan);
+      const hujan7 = bbHujan7(din ? din.rain7d_mm : null, din ? din.rain72_mm : null, hujan, S.modeHujan);
+      const riwKec = S.riwBanjir && S.riwBanjir.kecamatan ? S.riwBanjir.kecamatan[kunciKec(kec)] || null : null;
+      const riw = bbRiwayatBanding(riwKec, hujan7);
+      return { kec, tma, din, prak, hujan, hujan7, riwKec, riw, levelRiw: bbLevelRiwayat(riw) };
+    });
+    // Tahap 2: pos yang ambangnya jauh di atas riwayat genangan -> "ambang dalam verifikasi — cek lapangan".
+    S.posRagu = bbPosDiragukan(pra.map(x => ({ pos: x.tma.pos, levelTma: x.tma.level, levelRiw: x.levelRiw })));
+    S.hasil = pra.map(x => {
+      const { kec, tma, din, prak, hujan, hujan7, riwKec, riw } = x;
+      const padu = bbPaduTma(tma.level, x.levelRiw, !!(tma.pos && S.posRagu.has(bbKunciPos(tma.pos))));
+      const pemicu = bbPemicuPadu(padu, hujan);
       const desa = (desaPerKec[kunciKec(kec)] || []).map(f => ({ desa: f.properties, f,
         dampak: bbDampakDesa(f.properties, S.zona ? S.zona[f.properties.kode] : undefined, pemicu, S.metode) }));
       const terpicu = desa.filter(d => d.dampak.level > 0);
       const lv = pemicu.kelas === null ? null : (terpicu.length ? Math.max(...terpicu.map(d => d.dampak.level)) : 0);
-      const hujan7 = bbHujan7(din ? din.rain7d_mm : null, din ? din.rain72_mm : null, hujan, S.modeHujan);
-      const riwKec = S.riwBanjir && S.riwBanjir.kecamatan ? S.riwBanjir.kecamatan[kunciKec(kec)] || null : null;
-      const riw = bbRiwayatBanding(riwKec, hujan7);
       // Laju hujan ke depan: prakiraan, atau hujan skenario bila mode simulasi (agar proyeksi ikut skenario).
-      const esk = bbEskalasi({ kelas: pemicu.kelas, levelTma: tma.level, tmaPos: tma.pos, tmaKesegaran: tma.kesegaran,
+      // Ambang yang sedang diverifikasi tidak dipakai untuk "berapa meter lagi ke ambang berikutnya".
+      const esk = bbEskalasi({ kelas: pemicu.kelas, levelTma: padu.verifikasi ? null : tma.level, tmaPos: tma.pos, tmaKesegaran: tma.kesegaran,
         hujan72: hujan, prak72: uji() ? hujan : prak, sumberLaju: uji() ? 'skenario' : 'prakiraan', teramati72: din ? din.rain72_mm : null, riwKec });
-      return { kec, tma, hujan, hujan7, prak, din, pemicu, desa, lv, riw, riwKec, esk, margin: bbMarginHujan(pemicu, hujan), nTerpicu: terpicu.length,
+      return { kec, tma, hujan, hujan7, prak, din, padu, pemicu, desa, lv, riw, riwKec, esk, margin: bbMarginHujan(pemicu, hujan), nTerpicu: terpicu.length,
         jiwa: terpicu.reduce((a, d) => a + (d.dampak.jiwa || 0), 0),
         km2: terpicu.reduce((a, d) => a + (d.dampak.km2 || 0), 0),
         jiwaNull: terpicu.some(d => d.dampak.jiwa === null) };
@@ -107,9 +118,10 @@
 
   /* ---------------- GAMBAR */
   function gambarPeta() {
-    const per = {}; S.hasil.forEach(h => h.desa.forEach(d => per[d.desa.kode] = d.dampak));
+    const per = {}, ver = {}; S.hasil.forEach(h => h.desa.forEach(d => { per[d.desa.kode] = d.dampak; if (h.padu.verifikasi) ver[d.desa.kode] = h; }));
     lapDesa.setStyle(f => {
       const d = per[f.properties.kode];
+      if (ver[f.properties.kode]) return { fillColor: VERIF, fillOpacity: .55, weight: .8, color: VERIF_GARIS, dashArray: null };
       if (!d || d.level === null) return { fillColor: NA, fillOpacity: .6, weight: .4, color: '#fff', dashArray: null };
       const samar = ['zona belum dimuat', '⚑ zona 0 km²', 'GFI belum dihitung', 'kolom zona kosong'].some(x => d.bendera.includes(x));
       const lv = samar ? Math.max(d.level, 1) : d.level;
@@ -119,13 +131,15 @@
     lapDesa.eachLayer(l => { const p = l.feature.properties, d = per[p.kode] || {};
       l.bindTooltip(`<b>${titleCase(p.desa)}</b><br>Kec. ${titleCase(p.kec)}<br>Status: ${d.status || '–'}` +
         (d.km2 > 0 ? `<br>Zona aktif ${bbFmt(d.km2, 2)} km² · ±${bbFmt(d.jiwa)} jiwa` : '') +
-        (d.bendera && d.bendera.length ? `<br>${d.bendera.join('; ')}` : ''), { sticky: true }); });
+        (d.bendera && d.bendera.length ? `<br>${d.bendera.join('; ')}` : '') +
+        (ver[p.kode] ? `<br><b style="color:${VERIF_GARIS}">${BB_VERIF}</b><br>Ambang ${ver[p.kode].tma.pos.nama}: ${BB_LEVEL[ver[p.kode].padu.levelTma]} · riwayat genangan: ${ver[p.kode].padu.levelRiw === null ? 'tak diketahui' : BB_LEVEL[ver[p.kode].padu.levelRiw]}` : ''), { sticky: true }); });
     lapPos.clearLayers();
     S.pos.filter(p => p.lat !== null).forEach(p => {
-      const lv = bbLevelPos(p);
-      L.circleMarker([p.lat, p.lon], { radius: 7, weight: 2, color: '#222', fillOpacity: 1,
-        fillColor: lv === null ? NA : WARNA[lv] }).addTo(lapPos)
-        .bindTooltip(`<b>${p.nama}</b><br>TMA ${p.tma === null ? '–' : bbFmt(p.tma, 2) + ' m'} · ${lv === null ? 'tak terbaca' : BB_LEVEL[lv]}` +
+      const lv = bbLevelPos(p), rg = S.posRagu && S.posRagu.has(bbKunciPos(p));
+      L.circleMarker([p.lat, p.lon], { radius: 7, weight: rg ? 3 : 2, color: rg ? VERIF_GARIS : '#222', fillOpacity: 1,
+        fillColor: rg ? VERIF : lv === null ? NA : WARNA[lv] }).addTo(lapPos)
+        .bindTooltip(`<b>${p.nama}</b><br>TMA ${p.tma === null ? '–' : bbFmt(p.tma, 2) + ' m'} · ${lv === null ? 'tak terbaca' : BB_LEVEL[lv] + ' menurut ambang'}` +
+          (rg ? `<br><b style="color:${VERIF_GARIS}">${BB_VERIF}</b>` : '') +
           (p.bendera.length ? `<br>⚑ ${p.bendera.join(', ')}` : ''));
     });
   }
@@ -143,14 +157,16 @@
       const tma = h.tma.pos ? `${bbFmt(h.tma.pos.tma, 2)} m<br><span class="note">${h.tma.pos.nama}${h.tma.kesegaran !== 'segar' ? ' ⚠' + h.tma.kesegaran : ''}</span>`
         : `<span class="note">${h.tma.kandidat ? 'pos tak terbaca' : 'tanpa pos'}</span>`;
       return `<tr data-k="${k}" class="${S.pilih === k ? 'sel' : ''}"><td>${titleCase(h.kec.kec)}<br><span class="note">${titleCase(h.kec.kab)}</span></td>
-        <td>${lvHtml(h.lv)}</td><td>${tma}</td><td class="n">${h.hujan === null ? '–' : bbFmt(h.hujan)}${h.margin && h.margin.ke ? `<br><span class="note" title="tambahan hujan 72 jam sampai naik ke ${BB_LEVEL[h.margin.ke]}">+${bbFmt(h.margin.mm)} → ${BB_LEVEL[h.margin.ke]}</span>` : ''}${riwSel(h.riw)}</td>
+        <td>${lvHtml(h.lv)}${h.padu.verifikasi ? `<br><span class="verif" title="Menurut ambang pos: ${BB_LEVEL[h.padu.levelTma]}; riwayat genangan: ${h.padu.levelRiw === null ? 'tak diketahui' : BB_LEVEL[h.padu.levelRiw]}">${BB_VERIF}</span>` : ''}</td><td>${tma}${h.padu.verifikasi ? `<br><span class="note">menurut ambang: ${BB_LEVEL[h.padu.levelTma]}</span>` : ''}</td><td class="n">${h.hujan === null ? '–' : bbFmt(h.hujan)}${h.margin && h.margin.ke ? `<br><span class="note" title="tambahan hujan 72 jam sampai naik ke ${BB_LEVEL[h.margin.ke]}">+${bbFmt(h.margin.mm)} → ${BB_LEVEL[h.margin.ke]}</span>` : ''}${riwSel(h.riw)}</td>
         <td class="n">${h.nTerpicu}</td><td class="n">${h.nTerpicu ? bbFmt(h.jiwa) + (h.jiwaNull ? '*' : '') : '–'}</td>
         <td><button class="btn wa ${pk.kirim ? '' : 'lemah'}" data-wa="${k}" title="${pk.alasan}">WA</button></td></tr>`;
     }).join('');
     const nNull = rows.filter(h => h.lv === null).length;
     const nFlag = rows.reduce((a, h) => a + h.desa.filter(d => d.dampak.bendera.includes('⚑ zona 0 km²')).length, 0);
     const nGhsl = rows.some(h => h.desa.some(d => d.desa.pend === null || d.desa.pend === undefined));
+    const nVer = rows.filter(h => h.padu.verifikasi).length;
     $('bbCatatanKec').innerHTML = [
+      nVer ? `<span class="verif">${BB_VERIF}</span> ${nVer} kecamatan: tingkat menurut ambang pos AWLR jauh di atas yang didukung riwayat genangan satelit, jadi level mengikuti riwayat dan ambangnya perlu dicek di lapangan.` : '',
       nNull ? `${nNull} kecamatan <b>tidak diketahui</b> (tanpa TMA terbaca dan tanpa hujan) — bukan berarti aman.` : '',
       nFlag ? `⚑ ${nFlag} desa terpicu tetapi zonanya 0 km² pada metode ${BB_METODE[S.metode]}.` : '',
       '* sebagian desa tanpa taksiran jiwa. Tombol WA hijau penuh = disarankan dikirim (level baru/naik/turun); garis = sudah dikirim baru-baru ini.',
@@ -194,7 +210,7 @@
       <td class="n">${bbFmt(p.waspada, 2)}</td><td class="n">${bbFmt(p.siaga, 2)}</td><td class="n">${bbFmt(p.awas, 2)}</td>
       <td class="n"><input type="number" step="0.01" style="width:70px" data-tma="${i}" value="${p.tma === null ? '' : p.tma}"></td>
       <td><input type="text" style="width:130px" data-wkt="${i}" value="${p.waktu || ''}" placeholder="YYYY-MM-DD HH:MM">${p.asal ? '<br><span class="note">' + p.asal + '</span>' : ''}</td>
-      <td>${lvHtml(lv)}</td></tr>`;
+      <td>${lvHtml(lv)}${S.posRagu && S.posRagu.has(bbKunciPos(p)) ? `<br><span class="verif">${BB_VERIF}</span>` : ''}</td></tr>`;
     }).join('') || '<tr><td colspan="7" class="note">Belum ada pos. Muat dari tab Data & Kontak.</td></tr>';
     $('bbAwlrInfo').textContent = S.posSumber ? 'Sumber: ' + S.posSumber : '';
   }
@@ -210,7 +226,7 @@
       || '<tr><td colspan="4" class="note">Belum ada.</td></tr>';
   }
 
-  function render() { hitung(); gambarPeta(); gambarTabel(); gambarBadge(); gambarBanjir(); gambarDampak(); if (S.genSk === 'riwayat') gambarGen(); if (S.desaPilih) gambarDetailDesa(); }
+  function render() { hitung(); const kr = [...S.posRagu].sort().join(); if (kr !== S.kunciRagu) { S.kunciRagu = kr; gambarAwlr(); } gambarPeta(); gambarTabel(); gambarBadge(); gambarBanjir(); gambarDampak(); if (S.genSk === 'riwayat') gambarGen(); if (S.desaPilih) gambarDetailDesa(); }
 
   /* ---------------- WA */
   function waktuWita() { return new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar', dateStyle: 'short', timeStyle: 'short' }); }
@@ -249,7 +265,7 @@
   function waKecamatan(kunci) {
     const h = S.hasil.find(x => kunciKec(x.kec) === kunci); if (!h) return;
     const ps = bbPesanKecamatan(h.kec, h.desa, { waktu: waktuWita(), metode: S.metode, hujan72: h.hujan,
-      modeHujan: labelModeHujan(), pemicu: h.pemicu, tma: h.tma, riwayat: h.riw, eskalasi: h.esk });
+      modeHujan: labelModeHujan(), pemicu: h.pemicu, tma: h.tma, riwayat: h.riw, eskalasi: h.esk, padu: h.padu });
     let teks = ps.teks;
     if (uji()) teks = '*[UJI — SIMULASI, BUKAN PERINGATAN NYATA]*\n' + teks;
     const pk = bbPerluKirim(S.riwayat, kunci, ps.level, Date.now());
@@ -596,7 +612,8 @@
         <div><b>${dk && dk.soil_moisture !== null ? bbFmt(dk.soil_moisture, 3) + ' m³/m³' : 'tidak diketahui'}</b><span>Lengas tanah permukaan (SMAP${D.smap_last ? ', ' + D.smap_last : ''})${umurSmap(D) > 10 ? ' <b style="color:#b45309">⚠ data ' + Math.round(umurSmap(D)) + ' hari lalu — tertunda di sumber</b>' : ''}</span></div></div>
         <p class="note">SAR meremehkan genangan di permukiman padat dan di bawah kanopi. "Tidak diketahui" = tidak ada lintasan atau data, bukan "tidak tergenang". Diperbarui ${new Date(D.generated).toLocaleString('id-ID', { timeZone: 'Asia/Makassar' })} WITA.</p>`;
     const pem = [
-      h.tma.pos ? `TMA <b>${h.tma.pos.nama}</b> ${bbFmt(h.tma.pos.tma, 2)} m → ${BB_LEVEL[h.tma.level]}${h.tma.kesegaran !== 'segar' ? ' ⚠ ' + h.tma.kesegaran : ''}`
+      h.tma.pos ? `TMA <b>${h.tma.pos.nama}</b> ${bbFmt(h.tma.pos.tma, 2)} m → ${BB_LEVEL[h.tma.level]}${h.tma.kesegaran !== 'segar' ? ' ⚠ ' + h.tma.kesegaran : ''}` +
+        (h.padu.verifikasi ? ` · <span class="verif">${BB_VERIF}</span> — riwayat genangan hanya mendukung ${h.padu.levelRiw === null ? 'tingkat tak diketahui' : BB_LEVEL[h.padu.levelRiw]}` : '')
         : `TMA: ${h.tma.kandidat ? 'pos ada, tak terbaca' : 'tidak ada pos AWLR terpetakan'}`,
       h.hujan === null ? 'Hujan 72 j: tidak tersedia' : `Hujan 72 j (${labelModeHujan()}): <b>${bbFmt(h.hujan)} mm</b> → ${BB_LEVEL[bbKelasHujan(h.hujan)]}` +
         (h.margin && h.margin.ke ? ` · naik ke <b>${BB_LEVEL[h.margin.ke]}</b> bila hujan bertambah ${bbFmt(h.margin.mm)} mm` : '')
