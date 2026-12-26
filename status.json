@@ -1,0 +1,28 @@
+{
+ "mode": "harian",
+ "mulai": "2026-12-26T13:25:16.266185Z",
+ "langkah": [
+  {
+   "langkah": "api/tma.json",
+   "ok": true,
+   "detik": 0.0
+  },
+  {
+   "langkah": "api/dinamis.json",
+   "ok": true,
+   "detik": 63.3
+  },
+  {
+   "langkah": "api/genangan.json",
+   "ok": true,
+   "detik": 14.2
+  },
+  {
+   "langkah": "api/pilot_pos.json",
+   "ok": true,
+   "detik": 0.1
+  }
+ ],
+ "selesai": "2026-12-26T13:26:35.422714Z",
+ "gagal": 0
+}
