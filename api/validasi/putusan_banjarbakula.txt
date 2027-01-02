@@ -1,0 +1,105 @@
+
+=== UJI-SILANG ACUAN SAR vs LAPORAN LAPANGAN ===
+  KABUPATEN                    GENANGAN   PANGSA  LAPORAN
+  Banjar                       131.6 km2    26.5%  terdampak
+  Tanahlaut                     82.3 km2    16.6%  terdampak
+  Hulusungai Utara              81.2 km2    16.4%  terdampak
+  Baritokuala                   49.8 km2    10.0%  terdampak
+  Hulusungai Selatan            46.1 km2     9.3%  terdampak
+  Tapin                         34.8 km2     7.0%  terdampak
+  Tanahbumbu                    18.0 km2     3.6%  TIDAK terdampak
+  Kota Banjarbaru               15.7 km2     3.2%  terdampak
+  Hulusungai Tengah             12.7 km2     2.6%  terdampak
+  Tabalong                      10.3 km2     2.1%  terdampak
+  Kota Baru                      5.8 km2     1.2%  TIDAK terdampak
+  Balangan                       4.0 km2     0.8%  terdampak
+  Kota Banjarmasin               3.8 km2     0.8%  terdampak
+
+  Kontrol negatif menyumbang 4.8% total genangan, peringkat ke-7 & 11 dari 13
+  PUTUSAN: LULUS — acuan SAR konsisten dengan laporan lapangan
+
+=== SAPUAN AMBANG HAND ===
+    AMBANG    HIT km2   MISS km2     FA km2     POD     FAR     CSI
+      0.50      156.6      126.5      171.3   0.553   0.522   0.345
+      1.00      229.4       53.7      238.1   0.810   0.509   0.440
+      1.50      256.3       26.8      273.6   0.905   0.516   0.460
+      2.00      270.8       12.3      298.4   0.957   0.524   0.466
+      2.50      277.9        5.2      313.1   0.982   0.530   0.466  <== CSI tertinggi
+      3.00      280.3        2.8      324.7   0.990   0.537   0.461
+      4.00      281.6        1.5      340.5   0.995   0.547   0.452
+      5.00      282.1        1.0      352.3   0.996   0.555   0.444
+      6.00      282.4        0.7      362.3   0.998   0.562   0.438
+      8.00      282.6        0.5      376.1   0.998   0.571   0.429
+     10.00      282.8        0.3      384.0   0.999   0.576   0.424
+     12.00      283.0        0.1      388.7   1.000   0.579   0.421
+     15.00      283.0        0.1      393.0   1.000   0.581   0.419
+  ambang terbaik: 2.50 m  (CSI 0.466 · POD 0.982 · FAR 0.530)
+
+=== SAPUAN AMBANG GFI ===
+    AMBANG    HIT km2   MISS km2     FA km2     POD     FAR     CSI
+     -9.00      283.1        0.0      400.1   1.000   0.586   0.414
+     -8.00      283.1        0.0      400.1   1.000   0.586   0.414
+     -7.00      283.1        0.0      398.2   1.000   0.585   0.415
+     -6.00      282.7        0.4      383.6   0.999   0.576   0.424
+     -5.00      281.4        1.6      349.4   0.994   0.554   0.445
+     -4.50      279.9        3.2      328.4   0.989   0.540   0.458
+     -4.00      274.3        8.8      303.1   0.969   0.525   0.468  <== CSI tertinggi
+     -3.50      256.6       26.5      270.7   0.906   0.513   0.463
+     -3.00      216.7       66.4      226.5   0.766   0.511   0.425
+     -2.50      168.1      115.0      179.7   0.594   0.517   0.363
+     -2.00      125.1      158.0      143.8   0.442   0.535   0.293
+     -1.50       97.5      185.6      120.7   0.345   0.553   0.242
+     -1.00       76.2      206.9       99.9   0.269   0.567   0.199
+     -0.50       48.1      235.0       65.6   0.170   0.577   0.138
+      0.00       25.2      257.9       33.7   0.089   0.572   0.080
+      0.50        8.5      274.6       10.3   0.030   0.548   0.029
+      1.00        1.0      282.1        4.3   0.004   0.805   0.004
+      2.00        0.0      283.1        0.0   0.000   0.000   0.000
+  ambang terbaik: -4.00   (CSI 0.468 · POD 0.969 · FAR 0.525)
+
+==============================================================
+PUTUSAN KALIBRASI
+==============================================================
+
+  Ambang kelas 1 sekarang : 2.00 m  (CSI 0.466)
+  Ambang CSI-optimal      : 2.50 m  (CSI 0.466)
+
+  -> Selisih CSI hanya 0.001. Peningkatannya tidak berarti;
+     mempertahankan 2 m dapat dibenarkan demi kesinambungan.
+
+=== SAPUAN GABUNGAN HAND + GFI ===
+  IRISAN (HAND<h DAN GFI>g) — 5 terbaik:
+    HAND  2.50 m · GFI  -4.00   CSI 0.473 · POD 0.964 · FAR 0.518
+    HAND  3.00 m · GFI  -4.00   CSI 0.472 · POD 0.968 · FAR 0.521
+    HAND  2.00 m · GFI  -4.00   CSI 0.471 · POD 0.946 · FAR 0.516
+    HAND  4.00 m · GFI  -4.00   CSI 0.469 · POD 0.969 · FAR 0.523
+    HAND  2.50 m · GFI  -5.00   CSI 0.467 · POD 0.982 · FAR 0.529
+  GABUNGAN (HAND<h ATAU GFI>g) — 5 terbaik:
+    HAND  1.00 m · GFI  -4.00   CSI 0.468 · POD 0.969 · FAR 0.525
+    HAND  2.50 m · GFI  -2.00   CSI 0.466 · POD 0.982 · FAR 0.530
+    HAND  1.50 m · GFI  -4.00   CSI 0.466 · POD 0.974 · FAR 0.528
+    HAND  2.00 m · GFI  -2.00   CSI 0.466 · POD 0.957 · FAR 0.524
+    HAND  2.50 m · GFI  -3.00   CSI 0.465 · POD 0.982 · FAR 0.531
+
+  Kombinasi terbaik : irisan HAND 2.50 m / GFI -4.00  (CSI 0.473)
+  Tunggal terbaik   : GFI -4.00  (CSI 0.468)
+
+  -> Kombinasi hanya +0.005 dibanding metode tunggal — tidak berarti.
+     Tetap metode tunggal; kombinasi menambah satu ambang yang harus dirawat.
+     (Satu kejadian saja; ulangi pada kejadian lain sebelum dipublikasikan.)
+
+  CSI maksimum HAND : 0.466 (ambang 2.50 m)
+  CSI maksimum GFI  : 0.468 (ambang -4.00)
+  -> GFI unggul tipis (+0.002). Tidak sebanding dengan
+     kerumitannya; tetap di HAND.
+
+  Ingat: GFI di skrip GEE memakai pendekatan luas tangkapan
+  (focal_max 2 km), bukan penelusuran arah aliran. Perbandingan
+  ini indikatif; jangan dipublikasikan sebagai nilai GFI baku.
+
+  Langkah berikutnya bila ambang diubah:
+    1. setel HAND_K1 (dan K2/K3 proporsional) di gee_zona_rawan_banjir.js
+    2. turunkan MIN_KM2 ke 0.05 agar kelas 2 dan 3 tidak terbuang
+    3. jalankan ulang, ekspor GeoJSON
+    4. python tools/ramping_zona.py
+    5. unggah data/zona_rawan_banjir.min.geojson ke /htdocs/data/
